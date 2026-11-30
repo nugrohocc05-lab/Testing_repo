@@ -1,50 +1,47 @@
-ALTER TABLE intellocut_layerman_shades
-    ADD COLUMN roll_fabric VARCHAR(100) NULL AFTER shade,
-    ADD COLUMN qty DECIMAL(10,4) NULL AFTER roll_fabric;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Crypt;
 
-'shades.*.roll_fabric'  => 'nullable|string|max:100',
-'shades.*.qty'          => 'nullable|numeric|min:0',
+// Id -> teks terenkripsi yang aman dipakai di URL
+private function encId($id)
+{
+    return rtrim(strtr(Crypt::encryptString((string) $id), '+/', '-_'), '=');
+}
 
-$rollFabric = trim((string) data_get($row, 'roll_fabric', ''));
-$qty        = data_get($row, 'qty');
+// Teks terenkripsi -> id. Kalau rusak atau diubah orang, tampil 404.
+private function decId($token)
+{
+    try {
+        $b64  = strtr((string) $token, '-_', '+/');
+        $b64 .= str_repeat('=', (4 - strlen($b64) % 4) % 4);
 
-$shade = $lay->shades()->create([
-    'shade'        => data_get($row, 'shade'),
-    'roll_fabric'  => $rollFabric !== '' ? $rollFabric : null,
-    'qty'          => ($qty === null || $qty === '') ? null : round((float) $qty, 4),
-    'actual_plies' => $plies,
-    'damages_yard' => $damageYard,
-    'damages_inch' => $damageInch,
-]);
+        return (int) Crypt::decryptString($b64);
+    } catch (DecryptException $e) {
+        abort(404);
+    }
+}
 
-'actual_plies'      => (int) $s->actual_plies,
-'roll_fabric'       => $s->roll_fabric,
-'qty'               => $s->qty !== null ? (float) $s->qty : null,
-'damages'           => $yi($s->damages_yard, $s->damages_inch),
+$detail      = IntellocutShellDetail::findOrFail($this->decId($id));
 
-var DEC_SEL = [
-    '[data-unit="yard"]',
-    '[data-unit="inch"]',
-    '.input-qty',
-    '.input-endbit-yard',
-    ...
+$encId = $this->encId($detail->id);
 
-<div class="row g-4 mb-4">
-    <div class="col-md-4">
-        <label class="form-label mb-2" style="font-size: 14px; font-weight: 700; color: #334155;">Roll Fabric</label>
-        <input type="text" maxlength="100"
-            class="form-control shadow-none lay-input input-roll-fabric w-100"
-            placeholder="Roll Fabric" value="${esc(shade.roll_fabric)}">
-    </div>
-    <div class="col-md-4">
-        <label class="form-label mb-2" style="font-size: 14px; font-weight: 700; color: #334155;">Qty</label>
-        <input type="text" inputmode="decimal" maxlength="12"
-            class="form-control shadow-none lay-input input-qty w-100"
-            placeholder="0" value="${numVal(shade.qty)}">
-    </div>
-</div>
+return view('cutting::intellocutlayerman.inputlayerman', compact(
+    'encId',
 
 
-roll_fabric: $item.find('.input-roll-fabric').val() || '',
-qty: $item.find('.input-qty').val() || '',
 
+$rows->transform(function ($r) {
+    $r->enc_id = $this->encId($r->id);
+    return $r;
+});
+
+
+
+route('intellocutlayerman_lay_started', $row->enc_id)
+
+var urls = {
+    play: "{{ route('intellocutlayerman_play', ['id' => $encId]) }}",
+    stop: "{{ route('intellocutlayerman_stop', ['id' => $encId]) }}",
+    save: "{{ route('intellocutlayerman_save', ['id' => $encId]) }}",
+    endbits: "{{ route('intellocutlayerman_endbits', ['id' => $encId]) }}",
+    home: "{{ route('intellocutlayerman_home') }}"
+};
