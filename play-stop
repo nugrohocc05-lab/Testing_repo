@@ -1,47 +1,328 @@
-use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Support\Facades\Crypt;
-
-// Id -> teks terenkripsi yang aman dipakai di URL
-private function encId($id)
-{
-    return rtrim(strtr(Crypt::encryptString((string) $id), '+/', '-_'), '=');
-}
-
-// Teks terenkripsi -> id. Kalau rusak atau diubah orang, tampil 404.
-private function decId($token)
-{
-    try {
-        $b64  = strtr((string) $token, '-_', '+/');
-        $b64 .= str_repeat('=', (4 - strlen($b64) % 4) % 4);
-
-        return (int) Crypt::decryptString($b64);
-    } catch (DecryptException $e) {
-        abort(404);
+@extends('layouts.master')
+@section('extracss')
+<style>
+    .box {
+        min-height: calc(100vh - 165px);
     }
-}
 
-$detail      = IntellocutShellDetail::findOrFail($this->decId($id));
+    .select-filter {
+        font-size: 16px;
+        font-weight: 600;
+        margin-top: 10px;
+    }
 
-$encId = $this->encId($detail->id);
+    /* ===== Hasil filter ===== */
+    .do-info b { display: block; font-size: 15px; }
+    .do-info span { font-size: 14px; color: #555; }
+    .do-info .col-item { display: inline-block; margin-right: 40px; vertical-align: top; }
 
-return view('cutting::intellocutlayerman.inputlayerman', compact(
-    'encId',
+    .do-po {
+        border: 1px solid #000;
+        padding: 20px 25px;
+        margin-bottom: 20px;
+        display: flex;
+    }
+    .do-po-no { font-weight: 700; width: 40px; padding-top: 2px; }
+    .do-po-body { flex: 1; overflow-x: auto; }
 
+    .do-table { border-collapse: collapse; margin-top: 20px; font-size: 13px; }
+    .do-table th, .do-table td {
+        border: 1px solid #e5e5e5;
+        padding: 8px 14px;
+        text-align: center;
+        min-width: 85px;
+    }
+    .do-table td.name, .do-table th.name { text-align: left; min-width: 270px; }
+    .do-table tr.row-item td { background: #f7f7f7; }
+    .do-table tr.row-total td { background: #fff; }
+</style>
+@endsection
 
+@section('content')
+@php
+    // ===================== DATA DUMMY =====================
+    // Nanti ganti dengan data dari controller (mis. $orders, $buyer, $season, $kp)
+    $dummyBuyer  = 'NORT';
+    $dummySeason = 'S27';
+    $dummyKp     = 'TN40000103';
 
-$rows->transform(function ($r) {
-    $r->enc_id = $this->encId($r->id);
-    return $r;
-});
+    $sizes = ['M', 'S', 'XL'];
 
+    $orders = [
+        [
+            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000300',
+            'remark' => '-', 'dest' => 'USA',
+            'items' => [
+                'JK3 TNF BLACK' => ['M' => 7934, 'S' => 4471, 'XL' => 5680],
+            ],
+        ],
+        [
+            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000301',
+            'remark' => 'Urgent', 'dest' => 'CANADA',
+            'items' => [
+                'JK3 TNF BLACK' => ['M' => 2500, 'S' => 1800, 'XL' => 2100],
+                'JK3 TNF NAVY'  => ['M' => 1200, 'S' => 900,  'XL' => 1000],
+            ],
+        ],
+        [
+            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000302',
+            'remark' => '-', 'dest' => 'USA',
+            'items' => [
+                'JK3 TNF GREY' => ['M' => 3200, 'S' => 2700, 'XL' => 2900],
+            ],
+        ],
+        [
+            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000303',
+            'remark' => 'Split shipment', 'dest' => 'GERMANY',
+            'items' => [
+                'JK3 TNF BLACK' => ['M' => 1500, 'S' => 1100, 'XL' => 1300],
+                'JK3 TNF GREY'  => ['M' => 800,  'S' => 600,  'XL' => 700],
+            ],
+        ],
+        [
+            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000304',
+            'remark' => '-', 'dest' => 'JAPAN',
+            'items' => [
+                'JK3 TNF NAVY' => ['M' => 2100, 'S' => 1950, 'XL' => 1750],
+            ],
+        ],
+        [
+            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000305',
+            'remark' => '-', 'dest' => 'USA',
+            'items' => [
+                'JK3 TNF BLACK' => ['M' => 4000, 'S' => 3500, 'XL' => 3800],
+            ],
+        ],
+    ];
+@endphp
 
+<div class="container-fluid">
+    <div class="row" style="margin-top: 7rem">
+        <div class="col-sm-12" style="margin-bottom: 3rem !important">
+            <center>
+                <h3 style="margin-top: .2rem"><b>Data Order</b></h3>
+            </center>
+            <div class="box box-danger" style="margin-bottom: 0 !important">
+                <div class="box-header with-border" style="position: relative;">
+                    <div class="row">
+                        <div class="col-md-2 col-sm-4">
+                            <b>Buyer :</b>
+                            <select class="select2 form-control" id="buyer" style="width: 100%"></select>
+                        </div>
 
-route('intellocutlayerman_lay_started', $row->enc_id)
+                        <div class="col-md-2 col-sm-4">
+                            <b>KP :</b>
+                            <select class="select2 form-control" id="kp" style="width: 100%"></select>
+                        </div>
 
-var urls = {
-    play: "{{ route('intellocutlayerman_play', ['id' => $encId]) }}",
-    stop: "{{ route('intellocutlayerman_stop', ['id' => $encId]) }}",
-    save: "{{ route('intellocutlayerman_save', ['id' => $encId]) }}",
-    endbits: "{{ route('intellocutlayerman_endbits', ['id' => $encId]) }}",
-    home: "{{ route('intellocutlayerman_home') }}"
-};
+                        <div class="col-md-2 col-sm-3" style="padding-top: 2rem">
+                            <button type="button" class="btn btn-sm btn-primary" id="findbtn">
+                                Filter
+                            </button>
+                            <button type="button" class="btn btn-sm btn-warning" id="reset" style="margin-left: 10px;">
+                                Reset
+                            </button>
+                        </div>
+                    </div>
+
+                    <a href="{{ url('/mod-tokenmenu/chiefmenu') }}"
+                       class="btn btn-sm btn-primary"
+                       style="position: absolute; right: 15px; bottom: 10px;">
+                        Home
+                    </a>
+                </div>
+
+                {{-- Area hasil filter --}}
+                <div class="box-body" id="b-bod">
+                    <center>
+                        <div class="select-filter">Select Filter</div>
+                    </center>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- Template hasil filter (dummy). Disalin ke #b-bod saat tombol Filter diklik --}}
+<div id="result-template" style="display: none;">
+    <div class="row" style="margin: 15px 0 25px 0;">
+        <div class="col-sm-10 do-info">
+            <div class="col-item"><b>Buyer :</b><span>{{ $dummyBuyer }}</span></div>
+            <div class="col-item"><b>Season :</b><span>{{ $dummySeason }}</span></div>
+            <div class="col-item"><b>KP :</b><span>{{ $dummyKp }}</span></div>
+        </div>
+        <div class="col-sm-2 text-right">
+            <button type="button" class="btn btn-default btn-sm" id="export">PDF</button>
+            <div style="margin-top: 8px; font-size: 14px;">Showing {{ count($orders) }} PO</div>
+        </div>
+    </div>
+
+    @foreach ($orders as $i => $o)
+        @php
+            $totalPerSize = array_fill_keys($sizes, 0);
+            foreach ($o['items'] as $row) {
+                foreach ($sizes as $s) {
+                    $totalPerSize[$s] += $row[$s] ?? 0;
+                }
+            }
+            $grand = array_sum($totalPerSize);
+        @endphp
+
+        <div class="do-po">
+            <div class="do-po-no">{{ $i + 1 }}.</div>
+            <div class="do-po-body">
+                <div class="do-info">
+                    <div class="col-item"><b>Season :</b><span>{{ $o['season'] }}</span></div>
+                    <div class="col-item"><b>KP :</b><span>{{ $o['kp'] }}</span></div>
+                    <div class="col-item"><b>Buyer PO :</b><span>{{ $o['po'] }}</span></div>
+                    <div class="col-item"><b>QTY :</b><span>{{ number_format($grand) }} Pcs</span></div>
+                    <div class="col-item"><b>Remark :</b><span>{{ $o['remark'] }}</span></div>
+                    <div class="col-item"><b>Dest :</b><span>{{ $o['dest'] }}</span></div>
+                </div>
+
+                <table class="do-table">
+                    <thead>
+                        <tr>
+                            <th class="name" style="border-top-color: transparent; border-left-color: transparent;"></th>
+                            @foreach ($sizes as $s)
+                                <th>{{ $s }}</th>
+                            @endforeach
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($o['items'] as $name => $row)
+                            <tr class="row-item">
+                                <td class="name">{{ $name }}</td>
+                                @foreach ($sizes as $s)
+                                    <td>{{ number_format($row[$s] ?? 0) }}</td>
+                                @endforeach
+                                <td>{{ number_format(array_sum($row)) }}</td>
+                            </tr>
+                        @endforeach
+                        <tr class="row-total">
+                            <td class="name">Total</td>
+                            @foreach ($sizes as $s)
+                                <td>{{ number_format($totalPerSize[$s]) }}</td>
+                            @endforeach
+                            <td>{{ number_format($grand) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endforeach
+</div>
+
+@include('layouts.loading')
+@endsection
+
+@section('extrascript')
+<script type="text/javascript">
+    $(document).ready(function() {
+
+        var emptyState = '<center><div class="select-filter">Select Filter</div></center>';
+
+        // ===== Tombol Filter (sementara menampilkan data dummy) =====
+        $('#findbtn').on('click', function() {
+            var con = $('#buyer').val() && $('#kp').val();
+            if (!con) {
+                return;
+            }
+
+            $('#loading').show();
+            setTimeout(function() {
+                $('#b-bod').html($('#result-template').html());
+                $('#loading').hide();
+            }, 300);
+
+            /* Kalau data asli sudah siap, ganti blok di atas dengan AJAX ini:
+            $.ajax({
+                    url: '{!! route('chief_dataorder_datatable') !!}',
+                    type: 'POST',
+                    dataType: 'html',
+                    data: {
+                        _token: $('meta[name=csrf-token]').attr('content'),
+                        buyer: $('#buyer').val(),
+                        kp: $('#kp').val()
+                    },
+                })
+                .done(function(data) { $('#b-bod').html(data); })
+                .fail(function() { $('#b-bod').html('Cannot View Data'); })
+                .always(function() { $('#loading').hide(); });
+            */
+        });
+
+        // ===== Tombol Reset =====
+        $('#reset').on('click', function() {
+            $('#buyer').val(null).trigger('change');
+            $('#kp').val(null).trigger('change');
+            $('#b-bod').html(emptyState);
+        });
+
+        // ===== Select2 Buyer =====
+        $('#buyer').select2({
+            placeholder: '-- Select Buyer --',
+            ajax: {
+                url: '{!! route('chief_dataorder_selecbuyertlist') !!}',
+                dataType: 'json',
+                delay: 500,
+                type: 'post',
+                data: function(params) {
+                    return {
+                        q: params.term,
+                        page: params.page || 1,
+                        _token: $('meta[name=csrf-token]').attr('content')
+                    };
+                },
+                processResults: function(data, params) {
+                    return {
+                        results: $.map(data.data, function(item) {
+                            return {
+                                text: item.nmbuyer,
+                                id: item.idbuyer
+                            };
+                        }),
+                        pagination: {
+                            more: data.to < data.total
+                        }
+                    };
+                }
+            }
+        });
+
+        // ===== Select2 KP =====
+        $('#kp').select2({
+            placeholder: '-- Select KP --',
+            ajax: {
+                url: '{!! route('chief_dataorder_selectkpbybuyerlist') !!}',
+                dataType: 'json',
+                delay: 500,
+                type: 'post',
+                data: function(params) {
+                    return {
+                        q: params.term,
+                        page: params.page || 1,
+                        _token: $('meta[name=csrf-token]').attr('content'),
+                        buyer: $('#buyer').val()
+                    };
+                },
+                processResults: function(data, params) {
+                    return {
+                        results: $.map(data.data, function(item) {
+                            return {
+                                text: item.kpno,
+                                id: item.kpno
+                            };
+                        }),
+                        pagination: {
+                            more: data.to < data.total
+                        }
+                    };
+                },
+                cache: true
+            }
+        });
+    });
+</script>
+@endsection
