@@ -1,11 +1,3 @@
-Route::get('change-part', 'IntellocutLayermanController@changepart')->name(
-    'intellocutlayerman_change_part'
-);
-
-Route::post('change-part/search', 'IntellocutLayermanController@searchorder')->name(
-    'intellocutlayerman_search_order'
-);
-
 function changepart()
 {
     preconnect(session('db'));
@@ -16,59 +8,29 @@ function changepart()
         return redirect(route('home'));
     }
 
-    if (!session('layerman_table')) {
-        return redirect()->route('intellocutlayerman_select_table');
-    }
-
-    return view('cutting::intellocutlayerman.changepart', compact('access'));
-}
-
-// Cari order di table yang sedang dipilih, kembalikan daftar part-nya
-function searchorder(Request $request)
-{
-    preconnect(session('db'));
-
-    if (!str_contains($this->getAccess(), 'intellocut_layerman')) {
-        return response()->json(['message' => 'Access denied.'], 403);
-    }
-
-    $this->validate($request, ['order' => 'required|string|max:100']);
-
     $table = session('layerman_table');
 
     if (!$table) {
-        return response()->json(['message' => 'Select a table first.'], 422);
+        return redirect()->route('intellocutlayerman_select_table');
     }
 
-    $sd    = (new IntellocutShellDetail())->getTable();
-    $sh    = (new IntellocutShellHeader())->getTable();
-    $hd    = (new IntellocutHeader())->getTable();
-    $shell = (new MasterIntellocutShell())->getTable();
+    $sd = (new IntellocutShellDetail())->getTable();
+    $sh = (new IntellocutShellHeader())->getTable();
+    $hd = (new IntellocutHeader())->getTable();
 
-    $parts = DB::table("$sd as sd")
+    // Order yang punya data di table ini
+    $orders = DB::table("$sd as sd")
         ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
         ->join("$hd as h", 'h.id', '=', 'sh.idheader')
-        ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
         ->where('sd.idtable', $table)
-        ->where('h.order_number', trim($request->input('order')))
-        ->groupBy('h.id', 'sd.idshell', 'ms.nmshell')
-        ->orderBy('sd.idshell')
-        ->selectRaw("
-            h.id                              as idheader,
-            sd.idshell,
-            COALESCE(ms.nmshell, sd.idshell)  as name,
-            COUNT(DISTINCT sd.lay)            as total_lay
-        ")
+        ->groupBy('h.id', 'h.order_number')
+        ->orderBy('h.order_number')
+        ->select('h.id', 'h.order_number')
         ->get();
 
-    if ($parts->isEmpty()) {
-        return response()->json([
-            'success' => false,
-            'message' => 'Order not found on this table.',
-            'parts'   => [],
-        ]);
-    }
-
-    return response()->json(['success' => true, 'parts' => $parts]);
+    return view('cutting::intellocutlayerman.changepart', compact('access', 'orders'));
 }
 
+$this->validate($request, ['order' => 'required|integer']);
+
+->where('h.id', (int) $request->input('order'))
