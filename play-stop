@@ -1,337 +1,74 @@
-@extends('layouts.master')
-@section('extracss')
-<style>
-    .box {
-        min-height: calc(100vh - 165px);
+Route::get('change-part', 'IntellocutLayermanController@changepart')->name(
+    'intellocutlayerman_change_part'
+);
+
+Route::post('change-part/search', 'IntellocutLayermanController@searchorder')->name(
+    'intellocutlayerman_search_order'
+);
+
+function changepart()
+{
+    preconnect(session('db'));
+
+    $access = $this->getAccess();
+
+    if (!str_contains($access, 'intellocut_layerman')) {
+        return redirect(route('home'));
     }
 
-    .select-filter {
-        font-size: 16px;
-        font-weight: 600;
-        margin-top: 10px;
+    if (!session('layerman_table')) {
+        return redirect()->route('intellocutlayerman_select_table');
     }
 
-    /* ===== Hasil filter ===== */
-    .do-info b { display: block; font-size: 15px; }
-    .do-info span { font-size: 14px; color: #555; }
-    .do-info .col-item { display: inline-block; margin-right: 40px; vertical-align: top; }
+    return view('cutting::intellocutlayerman.changepart', compact('access'));
+}
 
-    /* Info PO: dibagi rata selebar kotak */
-    .do-info-po {
-        display: flex;
-        justify-content: space-between;
-        gap: 20px;
+// Cari order di table yang sedang dipilih, kembalikan daftar part-nya
+function searchorder(Request $request)
+{
+    preconnect(session('db'));
+
+    if (!str_contains($this->getAccess(), 'intellocut_layerman')) {
+        return response()->json(['message' => 'Access denied.'], 403);
     }
-    .do-info-po .col-item { flex: 1; }
-    .do-info-po b { display: block; font-size: 15px; }
-    .do-info-po span { font-size: 14px; color: #555; }
 
-    .do-po {
-        border: 1px solid #000;
-        padding: 20px 30px 20px 20px;
-        margin-bottom: 20px;
-        display: flex;
+    $this->validate($request, ['order' => 'required|string|max:100']);
+
+    $table = session('layerman_table');
+
+    if (!$table) {
+        return response()->json(['message' => 'Select a table first.'], 422);
     }
-    .do-po-no { font-weight: 700; width: 30px; padding-top: 2px; }
-    .do-po-body { flex: 1; overflow-x: auto; }
 
-    .do-table { border-collapse: collapse; margin-top: 20px; font-size: 13px; width: 100%; }
-    .do-table th, .do-table td {
-        border: 1px solid #e5e5e5;
-        padding: 8px 14px;
-        text-align: center;
+    $sd    = (new IntellocutShellDetail())->getTable();
+    $sh    = (new IntellocutShellHeader())->getTable();
+    $hd    = (new IntellocutHeader())->getTable();
+    $shell = (new MasterIntellocutShell())->getTable();
+
+    $parts = DB::table("$sd as sd")
+        ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
+        ->join("$hd as h", 'h.id', '=', 'sh.idheader')
+        ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
+        ->where('sd.idtable', $table)
+        ->where('h.order_number', trim($request->input('order')))
+        ->groupBy('h.id', 'sd.idshell', 'ms.nmshell')
+        ->orderBy('sd.idshell')
+        ->selectRaw("
+            h.id                              as idheader,
+            sd.idshell,
+            COALESCE(ms.nmshell, sd.idshell)  as name,
+            COUNT(DISTINCT sd.lay)            as total_lay
+        ")
+        ->get();
+
+    if ($parts->isEmpty()) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Order not found on this table.',
+            'parts'   => [],
+        ]);
     }
-    .do-table td.name, .do-table th.name { text-align: left; width: 40%; }
-    .do-table tr.row-item td { background: #f7f7f7; }
-    .do-table tr.row-total td { background: #fff; }
-</style>
-@endsection
 
-@section('content')
-@php
-    // ===================== DATA DUMMY =====================
-    // Nanti ganti dengan data dari controller (mis. $orders, $buyer, $season, $kp)
-    $dummyBuyer  = 'NORT';
-    $dummySeason = 'S27';
-    $dummyKp     = 'TN40000103';
+    return response()->json(['success' => true, 'parts' => $parts]);
+}
 
-    $sizes = ['M', 'S', 'XL'];
-
-    $orders = [
-        [
-            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000300',
-            'remark' => '-', 'dest' => 'USA',
-            'items' => [
-                'JK3 TNF BLACK' => ['M' => 7934, 'S' => 4471, 'XL' => 5680],
-            ],
-        ],
-        [
-            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000301',
-            'remark' => 'Urgent', 'dest' => 'CANADA',
-            'items' => [
-                'JK3 TNF BLACK' => ['M' => 2500, 'S' => 1800, 'XL' => 2100],
-                'JK3 TNF NAVY'  => ['M' => 1200, 'S' => 900,  'XL' => 1000],
-            ],
-        ],
-        [
-            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000302',
-            'remark' => '-', 'dest' => 'USA',
-            'items' => [
-                'JK3 TNF GREY' => ['M' => 3200, 'S' => 2700, 'XL' => 2900],
-            ],
-        ],
-        [
-            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000303',
-            'remark' => 'Split shipment', 'dest' => 'GERMANY',
-            'items' => [
-                'JK3 TNF BLACK' => ['M' => 1500, 'S' => 1100, 'XL' => 1300],
-                'JK3 TNF GREY'  => ['M' => 800,  'S' => 600,  'XL' => 700],
-            ],
-        ],
-        [
-            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000304',
-            'remark' => '-', 'dest' => 'JAPAN',
-            'items' => [
-                'JK3 TNF NAVY' => ['M' => 2100, 'S' => 1950, 'XL' => 1750],
-            ],
-        ],
-        [
-            'season' => 'S27', 'kp' => 'TN40000103', 'po' => '420070255000305',
-            'remark' => '-', 'dest' => 'USA',
-            'items' => [
-                'JK3 TNF BLACK' => ['M' => 4000, 'S' => 3500, 'XL' => 3800],
-            ],
-        ],
-    ];
-@endphp
-
-<div class="container-fluid">
-    <div class="row" style="margin-top: 7rem">
-        <div class="col-sm-12" style="margin-bottom: 3rem !important">
-            <center>
-                <h3 style="margin-top: .2rem"><b>Data Order</b></h3>
-            </center>
-            <div class="box box-danger" style="margin-bottom: 0 !important">
-                <div class="box-header with-border" style="position: relative;">
-                    <div class="row">
-                        <div class="col-md-2 col-sm-4">
-                            <b>Buyer :</b>
-                            <select class="select2 form-control" id="buyer" style="width: 100%"></select>
-                        </div>
-
-                        <div class="col-md-2 col-sm-4">
-                            <b>KP :</b>
-                            <select class="select2 form-control" id="kp" style="width: 100%"></select>
-                        </div>
-
-                        <div class="col-md-2 col-sm-3" style="padding-top: 2rem">
-                            <button type="button" class="btn btn-sm btn-primary" id="findbtn">
-                                Filter
-                            </button>
-                            <button type="button" class="btn btn-sm btn-warning" id="reset" style="margin-left: 10px;">
-                                Reset
-                            </button>
-                        </div>
-                    </div>
-
-                    <a href="{{ url('/mod-tokenmenu/chiefmenu') }}"
-                       class="btn btn-sm btn-primary"
-                       style="position: absolute; right: 15px; bottom: 10px;">
-                        Home
-                    </a>
-                </div>
-
-                {{-- Area hasil filter --}}
-                <div class="box-body" id="b-bod">
-                    <center>
-                        <div class="select-filter">Select Filter</div>
-                    </center>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-{{-- Template hasil filter (dummy). Disalin ke #b-bod saat tombol Filter diklik --}}
-<div id="result-template" style="display: none;">
-    <div class="row" style="margin: 15px 0 25px 0;">
-        <div class="col-sm-10 do-info">
-            <div class="col-item"><b>Buyer :</b><span>{{ $dummyBuyer }}</span></div>
-            <div class="col-item"><b>Season :</b><span>{{ $dummySeason }}</span></div>
-            <div class="col-item"><b>KP :</b><span>{{ $dummyKp }}</span></div>
-        </div>
-        <div class="col-sm-2 text-right">
-            <button type="button" class="btn btn-default btn-sm" id="export">PDF</button>
-            <div style="margin-top: 8px; font-size: 14px;">Showing {{ count($orders) }} PO</div>
-        </div>
-    </div>
-
-    @foreach ($orders as $i => $o)
-        @php
-            $totalPerSize = array_fill_keys($sizes, 0);
-            foreach ($o['items'] as $row) {
-                foreach ($sizes as $s) {
-                    $totalPerSize[$s] += $row[$s] ?? 0;
-                }
-            }
-            $grand = array_sum($totalPerSize);
-        @endphp
-
-        <div class="do-po">
-            <div class="do-po-no">{{ $i + 1 }}.</div>
-            <div class="do-po-body">
-                <div class="do-info-po">
-                    <div class="col-item"><b>Season :</b><span>{{ $o['season'] }}</span></div>
-                    <div class="col-item"><b>KP :</b><span>{{ $o['kp'] }}</span></div>
-                    <div class="col-item"><b>Buyer PO :</b><span>{{ $o['po'] }}</span></div>
-                    <div class="col-item"><b>QTY :</b><span>{{ number_format($grand) }} Pcs</span></div>
-                    <div class="col-item"><b>Remark :</b><span>{{ $o['remark'] }}</span></div>
-                    <div class="col-item"><b>Dest :</b><span>{{ $o['dest'] }}</span></div>
-                </div>
-
-                <table class="do-table">
-                    <thead>
-                        <tr>
-                            <th class="name" style="border-top-color: transparent; border-left-color: transparent;"></th>
-                            @foreach ($sizes as $s)
-                                <th>{{ $s }}</th>
-                            @endforeach
-                            <th>Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($o['items'] as $name => $row)
-                            <tr class="row-item">
-                                <td class="name">{{ $name }}</td>
-                                @foreach ($sizes as $s)
-                                    <td>{{ number_format($row[$s] ?? 0) }}</td>
-                                @endforeach
-                                <td>{{ number_format(array_sum($row)) }}</td>
-                            </tr>
-                        @endforeach
-                        <tr class="row-total">
-                            <td class="name">Total</td>
-                            @foreach ($sizes as $s)
-                                <td>{{ number_format($totalPerSize[$s]) }}</td>
-                            @endforeach
-                            <td>{{ number_format($grand) }}</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    @endforeach
-</div>
-
-@include('layouts.loading')
-@endsection
-
-@section('extrascript')
-<script type="text/javascript">
-    $(document).ready(function() {
-
-        var emptyState = '<center><div class="select-filter">Select Filter</div></center>';
-
-        // ===== Tombol Filter (sementara menampilkan data dummy) =====
-        $('#findbtn').on('click', function() {
-            var con = $('#buyer').val() && $('#kp').val();
-            if (!con) {
-                return;
-            }
-
-            $('#loading').show();
-            setTimeout(function() {
-                $('#b-bod').html($('#result-template').html());
-                $('#loading').hide();
-            }, 300);
-
-            /* Kalau data asli sudah siap, ganti blok di atas dengan AJAX ini:
-            $.ajax({
-                    url: '{!! route('chief_dataorder_datatable') !!}',
-                    type: 'POST',
-                    dataType: 'html',
-                    data: {
-                        _token: $('meta[name=csrf-token]').attr('content'),
-                        buyer: $('#buyer').val(),
-                        kp: $('#kp').val()
-                    },
-                })
-                .done(function(data) { $('#b-bod').html(data); })
-                .fail(function() { $('#b-bod').html('Cannot View Data'); })
-                .always(function() { $('#loading').hide(); });
-            */
-        });
-
-        // ===== Tombol Reset =====
-        $('#reset').on('click', function() {
-            $('#buyer').val(null).trigger('change');
-            $('#kp').val(null).trigger('change');
-            $('#b-bod').html(emptyState);
-        });
-
-        // ===== Select2 Buyer =====
-        $('#buyer').select2({
-            placeholder: '-- Select Buyer --',
-            ajax: {
-                url: '{!! route('chief_dataorder_selecbuyertlist') !!}',
-                dataType: 'json',
-                delay: 500,
-                type: 'post',
-                data: function(params) {
-                    return {
-                        q: params.term,
-                        page: params.page || 1,
-                        _token: $('meta[name=csrf-token]').attr('content')
-                    };
-                },
-                processResults: function(data, params) {
-                    return {
-                        results: $.map(data.data, function(item) {
-                            return {
-                                text: item.nmbuyer,
-                                id: item.idbuyer
-                            };
-                        }),
-                        pagination: {
-                            more: data.to < data.total
-                        }
-                    };
-                }
-            }
-        });
-
-        // ===== Select2 KP =====
-        $('#kp').select2({
-            placeholder: '-- Select KP --',
-            ajax: {
-                url: '{!! route('chief_dataorder_selectkpbybuyerlist') !!}',
-                dataType: 'json',
-                delay: 500,
-                type: 'post',
-                data: function(params) {
-                    return {
-                        q: params.term,
-                        page: params.page || 1,
-                        _token: $('meta[name=csrf-token]').attr('content'),
-                        buyer: $('#buyer').val()
-                    };
-                },
-                processResults: function(data, params) {
-                    return {
-                        results: $.map(data.data, function(item) {
-                            return {
-                                text: item.kpno,
-                                id: item.kpno
-                            };
-                        }),
-                        pagination: {
-                            more: data.to < data.total
-                        }
-                    };
-                },
-                cache: true
-            }
-        });
-    });
-</script>
-@endsection
