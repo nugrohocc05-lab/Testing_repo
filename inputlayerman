@@ -31,39 +31,28 @@
             z-index: 1;
         }
 
-        #inputOrder::placeholder {
-            color: #94a3b8;
-            opacity: 1;
-        }
-
-        #orderDropdown:disabled {
+        #partDropdown:disabled {
             background-color: #e2e4e8;
             color: #94a3b8;
             cursor: not-allowed;
         }
 
-        .btn-search-order {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+        /* Select2 dibuat setinggi dropdown biasa (42px) */
+        .select2-container--default .select2-selection--single {
             height: 42px;
-            padding: 0 18px;
-            background-color: #3b93b8;
-            color: #fff !important;
-            font-size: 14px;
-            font-weight: 500;
-            border: 0;
+            border: 1px solid #dee2e6;
             border-radius: 6px;
-            white-space: nowrap;
         }
 
-        .btn-search-order:hover {
-            background-color: #327fa0;
+        .select2-container--default .select2-selection--single .select2-selection__rendered {
+            line-height: 40px;
+            padding-left: 12px;
+            font-size: 14px;
+            color: #212529;
         }
 
-        .btn-search-order:disabled {
-            opacity: .6;
-            cursor: not-allowed;
+        .select2-container--default .select2-selection--single .select2-selection__arrow {
+            height: 40px;
         }
     </style>
 @endsection
@@ -76,7 +65,7 @@
                     <span>Change Part</span>
                 </h1>
                 <p class="mb-0" style="font-size: 15px; color: #475569;">
-                    Search an order on this table, then select its part.
+                    Select an order on this table, then select its part.
                 </p>
             </div>
             <div class="d-flex align-items-center gap-3">
@@ -91,20 +80,15 @@
         </div>
 
         <div class="col-md-4">
-            <div class="input-group gap-2 align-items-stretch">
-                <input type="text" id="inputOrder"
-                    class="form-control shadow-none lay-input"
-                    style="height: 42px; border-radius: 6px;"
-                    placeholder="Enter the order number..." autocomplete="off">
-
-                <button type="button" id="btnSearchOrder" class="btn btn-search-order">
-                    <i class="bi bi-search me-2"></i>
-                    Search Order
-                </button>
-            </div>
+            <select id="orderSelect" class="form-select shadow-none">
+                <option value=""></option>
+                @foreach ($orders as $o)
+                    <option value="{{ $o->id }}">{{ $o->order_number }}</option>
+                @endforeach
+            </select>
 
             <div class="mt-2">
-                <select class="form-select shadow-none" id="orderDropdown"
+                <select class="form-select shadow-none" id="partDropdown"
                     style="height: 42px; border-radius: 6px; font-size: 14px;" disabled>
                     <option value="" selected disabled>Select Part</option>
                 </select>
@@ -118,10 +102,16 @@
         $(document).ready(function() {
             $("#layerman-bar-menu").addClass('active');
 
-            var searchUrl = "{{ route('intellocutlayerman_search_order') }}";
-            var $dropdown = $('#orderDropdown');
-            var $btn      = $('#btnSearchOrder');
-            var $input    = $('#inputOrder');
+            var partsUrl = "{{ route('intellocutlayerman_search_order') }}";
+            var $order   = $('#orderSelect');
+            var $part    = $('#partDropdown');
+
+            // Dropdown order dengan kotak pencarian (isi daftar yang mengandung teks yang diketik)
+            $order.select2({
+                placeholder: 'Select Order',
+                allowClear: true,
+                width: '100%'
+            });
 
             // ---------- Jam ----------
             function updateClock() {
@@ -154,8 +144,8 @@
                 });
             }
 
-            function resetDropdown() {
-                $dropdown.empty()
+            function resetParts() {
+                $part.empty()
                     .append('<option value="" selected disabled>Select Part</option>')
                     .prop('disabled', true);
             }
@@ -172,24 +162,20 @@
                 alertBox('warning', 'Warning!', message);
             }
 
-            // ---------- Search Order ----------
-            function searchOrder() {
-                var order = $.trim($input.val());
+            // ---------- Order dipilih: isi dropdown part ----------
+            $order.on('change', function() {
+                var idheader = $(this).val();
 
-                resetDropdown();
+                resetParts();
 
-                if (order === '') {
-                    alertBox('warning', 'Incomplete Data', 'Order number is required.');
-                    $input.focus();
-                    return;
-                }
+                if (!idheader) return;
 
-                $btn.prop('disabled', true);
+                $order.prop('disabled', true);
 
                 $.ajax({
-                    url: searchUrl,
+                    url: partsUrl,
                     type: 'POST',
-                    data: JSON.stringify({ order: order }),
+                    data: JSON.stringify({ order: idheader }),
                     contentType: 'application/json',
                     dataType: 'json'
                 })
@@ -197,33 +183,21 @@
                     var parts = res.parts || [];
 
                     if (!res.success || !parts.length) {
-                        alertBox('warning', 'Not Found', res.message || 'Order not found on this table.');
+                        alertBox('warning', 'Not Found', res.message || 'No part found for this order.');
                         return;
                     }
 
                     parts.forEach(function(p) {
                         var label = p.name + ' (' + p.total_lay + ' lay)';
 
-                        $dropdown.append($('<option>').val(p.idshell).text(label));
+                        $part.append($('<option>').val(p.idshell).text(label));
                     });
 
-                    $dropdown.prop('disabled', false);
+                    $part.prop('disabled', false);
                 })
                 .fail(showError)
-                .always(function() { $btn.prop('disabled', false); });
-            }
-
-            $btn.on('click', searchOrder);
-
-            $input.on('keydown', function(e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    searchOrder();
-                }
+                .always(function() { $order.prop('disabled', false); });
             });
-
-            // Order diganti: dropdown dikosongkan lagi
-            $input.on('input', resetDropdown);
         });
     </script>
 @endsection
