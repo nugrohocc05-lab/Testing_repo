@@ -1,31 +1,229 @@
+@extends('layouts.masternew')
 
-// Gabungan shade dari semua card, unik, dipisah koma. Contoh: "1,2"
-// Card dengan Actual Plies 0 tidak dihitung.
-private function shadeText(Request $request)
-{
-    $shades = [];
+@section('extracss')
+    <style>
+        html body .content-wrapper {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            position: relative;
 
-    foreach ($request->input('shades', []) as $row) {
-        if ((int) data_get($row, 'actual_plies', 0) <= 0) {
-            continue;
+            background-color: rgb(0 0 0 / 50%);
         }
 
-        foreach (explode(',', (string) data_get($row, 'shade', '')) as $s) {
-            $s = trim($s);
+        html body .content-wrapper::before {
+            content: "";
+            position: absolute;
+            inset: 0;
 
-            if ($s !== '' && !in_array($s, $shades, true)) {
-                $shades[] = $s;
+            background-image: url('{{ asset('img/Table.png') }}');
+            background-repeat: no-repeat;
+            background-position: right bottom;
+            background-size: contain;
+
+            opacity: 0.7;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        html body .content-wrapper > * {
+            position: relative;
+            z-index: 1;
+        }
+
+        #inputOrder::placeholder {
+            color: #94a3b8;
+            opacity: 1;
+        }
+
+        #orderDropdown:disabled {
+            background-color: #e2e4e8;
+            color: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        .btn-search-order {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 42px;
+            padding: 0 18px;
+            background-color: #3b93b8;
+            color: #fff !important;
+            font-size: 14px;
+            font-weight: 500;
+            border: 0;
+            border-radius: 6px;
+            white-space: nowrap;
+        }
+
+        .btn-search-order:hover {
+            background-color: #327fa0;
+        }
+
+        .btn-search-order:disabled {
+            opacity: .6;
+            cursor: not-allowed;
+        }
+    </style>
+@endsection
+
+@section('content')
+    <div class="container-fluid p-5">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+            <div>
+                <h1 class="mb-0" style="font-size: 30px; font-weight: 700; color: #475569;">
+                    <span>Change Part</span>
+                </h1>
+                <p class="mb-0" style="font-size: 15px; color: #475569;">
+                    Search an order on this table, then select its part.
+                </p>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+                <div class="text-end" style="line-height: 1.2;">
+                    <div style="font-size: 16px; font-weight: 700; color: #475569;"><span id="live-day"></span></div>
+                    <div style="font-size: 15px; color: #64748b;"><span id="live-date"></span></div>
+                </div>
+                <div style="font-size: 38px; font-weight: 700; color: #475569; letter-spacing: 0.5px;">
+                    <span id="live-clock"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="input-group gap-2 align-items-stretch">
+                <input type="text" id="inputOrder"
+                    class="form-control shadow-none lay-input"
+                    style="height: 42px; border-radius: 6px;"
+                    placeholder="Enter the order number..." autocomplete="off">
+
+                <button type="button" id="btnSearchOrder" class="btn btn-search-order">
+                    <i class="bi bi-search me-2"></i>
+                    Search Order
+                </button>
+            </div>
+
+            <div class="mt-2">
+                <select class="form-select shadow-none" id="orderDropdown"
+                    style="height: 42px; border-radius: 6px; font-size: 14px;" disabled>
+                    <option value="" selected disabled>Select Part</option>
+                </select>
+            </div>
+        </div>
+    </div>
+@endsection
+
+@section('extrascript')
+    <script>
+        $(document).ready(function() {
+            $("#layerman-bar-menu").addClass('active');
+
+            var searchUrl = "{{ route('intellocutlayerman_search_order') }}";
+            var $dropdown = $('#orderDropdown');
+            var $btn      = $('#btnSearchOrder');
+            var $input    = $('#inputOrder');
+
+            // ---------- Jam ----------
+            function updateClock() {
+                var now = new Date();
+                var formatted = now.toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                });
+                var parts = formatted.replace(',', '').split(' ');
+
+                $('#live-day').text(parts[0]);
+                $('#live-date').text(parts[1] + ' ' + parts[2] + ' ' + parts[3]);
+                $('#live-clock').text(now.toTimeString().slice(0, 8));
             }
-        }
-    }
 
-    return implode(',', $shades);
-}
+            updateClock();
+            setInterval(updateClock, 1000);
 
-$this->partDetailsQuery($header, $detail)
-    ->update([
-        'actual_plies'   => $lay->actual_plies,
-        'shade'          => $this->shadeText($request),
-        'lays_completed' => now(),
-    ]);
+            // ---------- Utilitas ----------
+            function alertBox(icon, title, text) {
+                swal({
+                    title: title,
+                    text: text,
+                    icon: icon,
+                    buttons: {
+                        confirm: { text: 'Close', value: true, visible: true, closeModal: true }
+                    }
+                });
+            }
 
+            function resetDropdown() {
+                $dropdown.empty()
+                    .append('<option value="" selected disabled>Select Part</option>')
+                    .prop('disabled', true);
+            }
+
+            function showError(xhr) {
+                var message = 'An error occurred. Please try again.';
+
+                if (xhr.responseJSON && xhr.responseJSON.errors) {
+                    message = xhr.responseJSON.errors[Object.keys(xhr.responseJSON.errors)[0]][0];
+                } else if (xhr.responseJSON && xhr.responseJSON.message) {
+                    message = xhr.responseJSON.message;
+                }
+
+                alertBox('warning', 'Warning!', message);
+            }
+
+            // ---------- Search Order ----------
+            function searchOrder() {
+                var order = $.trim($input.val());
+
+                resetDropdown();
+
+                if (order === '') {
+                    alertBox('warning', 'Incomplete Data', 'Order number is required.');
+                    $input.focus();
+                    return;
+                }
+
+                $btn.prop('disabled', true);
+
+                $.ajax({
+                    url: searchUrl,
+                    type: 'POST',
+                    data: JSON.stringify({ order: order }),
+                    contentType: 'application/json',
+                    dataType: 'json'
+                })
+                .done(function(res) {
+                    var parts = res.parts || [];
+
+                    if (!res.success || !parts.length) {
+                        alertBox('warning', 'Not Found', res.message || 'Order not found on this table.');
+                        return;
+                    }
+
+                    parts.forEach(function(p) {
+                        var label = p.name + ' (' + p.total_lay + ' lay)';
+
+                        $dropdown.append($('<option>').val(p.idshell).text(label));
+                    });
+
+                    $dropdown.prop('disabled', false);
+                })
+                .fail(showError)
+                .always(function() { $btn.prop('disabled', false); });
+            }
+
+            $btn.on('click', searchOrder);
+
+            $input.on('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    searchOrder();
+                }
+            });
+
+            // Order diganti: dropdown dikosongkan lagi
+            $input.on('input', resetDropdown);
+        });
+    </script>
+@endsection
