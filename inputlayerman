@@ -67,13 +67,13 @@
             {{ form.factory && form.kpno ? 'No Data' : 'Select Factory and KP first' }}
         </div>
 
-        <div class="mb-10 space-y-5">
+        <div class="mb-6 space-y-5">
             <div
                 v-for="card in cards"
-                :key="`${card.combine_pro}-${card.color}`"
+                :key="card.key"
                 class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
             >
-                <div class="grid grid-cols-2 gap-3 border-b border-gray-200 bg-gray-50 px-5 py-3 sm:grid-cols-4">
+                <div class="grid grid-cols-2 gap-3 border-b border-gray-200 bg-gray-50 px-5 py-3 sm:grid-cols-3 xl:grid-cols-5">
                     <div>
                         <p class="text-xs text-gray-500">Style</p>
                         <p class="font-semibold text-gray-800">{{ card.style }}</p>
@@ -90,53 +90,91 @@
                         <p class="text-xs text-gray-500">Color</p>
                         <p class="font-semibold text-gray-800">{{ card.color }}</p>
                     </div>
-                </div>
-
-                <div class="space-y-4 p-5">
-                    <div
-                        v-for="p in card.panels"
-                        :key="p.panel"
-                        class="overflow-hidden rounded-lg border border-gray-200"
-                    >
-                        <div class="bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-700">
-                            Panel : {{ p.panel }}
-                        </div>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-sm">
-                                <thead>
-                                    <tr class="border-b border-gray-200 text-left text-gray-600">
-                                        <th class="px-4 py-2 font-semibold">Size</th>
-                                        <th class="px-4 py-2 text-right font-semibold">Order</th>
-                                        <th class="px-4 py-2 text-right font-semibold">Outgoing</th>
-                                        <th class="px-4 py-2 text-right font-semibold">Incoming</th>
-                                        <th class="px-4 py-2 text-right font-semibold">Reject</th>
-                                        <th class="px-4 py-2 text-right font-semibold">Balance</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="r in panelRows(p)" :key="r.size" class="border-b border-gray-100">
-                                        <td class="px-4 py-2">{{ r.size }}</td>
-                                        <td class="px-4 py-2 text-right">{{ r.order }}</td>
-                                        <td class="px-4 py-2 text-right">{{ r.outgoing }}</td>
-                                        <td class="px-4 py-2 text-right">{{ r.incoming }}</td>
-                                        <td class="px-4 py-2 text-right">{{ r.reject }}</td>
-                                        <td class="px-4 py-2 text-right" :class="r.balance < 0 ? 'text-red-600' : ''">{{ r.balance }}</td>
-                                    </tr>
-                                </tbody>
-                                <tfoot>
-                                    <tr class="bg-gray-50 font-bold">
-                                        <td class="px-4 py-2">Total</td>
-                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).order }}</td>
-                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).outgoing }}</td>
-                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).incoming }}</td>
-                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).reject }}</td>
-                                        <td class="px-4 py-2 text-right" :class="panelTotal(p).balance < 0 ? 'text-red-600' : ''">{{ panelTotal(p).balance }}</td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
+                    <div>
+                        <p class="text-xs text-gray-500">Panel</p>
+                        <p class="font-semibold text-sky-700">{{ card.panel }}</p>
                     </div>
                 </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 text-left text-gray-600">
+                                <th class="px-5 py-2 font-semibold">Size</th>
+                                <th class="px-5 py-2 text-right font-semibold">Outgoing</th>
+                                <th class="px-5 py-2 text-right font-semibold">Incoming</th>
+                                <th class="px-5 py-2 text-right font-semibold">Reject</th>
+                                <th class="px-5 py-2 text-right font-semibold">Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="r in panelRows(card.data)" :key="r.size" class="border-b border-gray-100">
+                                <td class="px-5 py-2">{{ r.size }}</td>
+                                <td class="px-5 py-2 text-right">{{ r.outgoing }}</td>
+                                <td class="px-5 py-2 text-right">{{ r.incoming }}</td>
+                                <td class="px-5 py-2 text-right">{{ r.reject }}</td>
+                                <td class="px-5 py-2 text-right" :class="r.balance < 0 ? 'text-red-600' : ''">{{ r.balance }}</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr class="bg-gray-50 font-bold">
+                                <td class="px-5 py-2">Total</td>
+                                <td class="px-5 py-2 text-right">{{ panelTotal(card.data).outgoing }}</td>
+                                <td class="px-5 py-2 text-right">{{ panelTotal(card.data).incoming }}</td>
+                                <td class="px-5 py-2 text-right">{{ panelTotal(card.data).reject }}</td>
+                                <td class="px-5 py-2 text-right" :class="panelTotal(card.data).balance < 0 ? 'text-red-600' : ''">{{ panelTotal(card.data).balance }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="reportData.length" class="mb-10 grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div class="border-b border-gray-200 bg-gray-50 px-5 py-3 font-semibold text-gray-800">Order</div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 text-left text-gray-600">
+                                <th class="px-5 py-2 font-semibold">Size</th>
+                                <th class="px-5 py-2 text-right font-semibold">Order</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="s in sizes" :key="s" class="border-b border-gray-100">
+                                <td class="px-5 py-2">{{ s }}</td>
+                                <td class="px-5 py-2 text-right">{{ Number(orderInfo.sizes?.[s] ?? 0) }}</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr class="bg-gray-50 font-bold">
+                                <td class="px-5 py-2">Total</td>
+                                <td class="px-5 py-2 text-right">{{ Number(orderInfo.total ?? 0) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div class="border-b border-gray-200 bg-gray-50 px-5 py-3 font-semibold text-gray-800">Summary</div>
+                <table class="w-full text-sm">
+                    <tbody>
+                        <tr class="border-b border-gray-100">
+                            <td class="px-5 py-2">Total Outgoing</td>
+                            <td class="px-5 py-2 text-right font-semibold">{{ Number(summaryInfo.outgoing ?? 0) }}</td>
+                        </tr>
+                        <tr class="border-b border-gray-100">
+                            <td class="px-5 py-2">Total Incoming</td>
+                            <td class="px-5 py-2 text-right font-semibold">{{ Number(summaryInfo.incoming ?? 0) }}</td>
+                        </tr>
+                        <tr class="bg-gray-50 font-bold">
+                            <td class="px-5 py-2">Balance</td>
+                            <td class="px-5 py-2 text-right" :class="summaryBalance < 0 ? 'text-red-600' : ''">{{ summaryBalance }}</td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
         </div>
 
@@ -206,6 +244,7 @@ const factory = ref('');
 const sizes = ref([]);
 const reportData = ref([]);
 const orderInfo = ref({ sizes: {}, total: 0 });
+const summaryInfo = ref({ incoming: 0, outgoing: 0 });
 
 const defaultColDef = {
   sortable: true,
@@ -350,7 +389,6 @@ const columnDefs = computed(() => [
     { field: "color", headerName: "Color", filter: false, sortable: false },
     { field: "panel", headerName: "Panel", filter: false, sortable: false },
     { field: "size", headerName: "Size", filter: false, sortable: false },
-    { field: "order", headerName: "Order", filter: false, sortable: false },
     { field: "outgoing", headerName: "Outgoing", filter: false, sortable: false },
     { field: "incoming", headerName: "Incoming", filter: false, sortable: false },
     { field: "reject", headerName: "Reject", filter: false, sortable: false },
@@ -373,7 +411,6 @@ const buildRows = (data) => {
                     color: rep.color,
                     panel: p.panel,
                     size: s,
-                    order: Number(data?.order?.sizes?.[s] ?? 0),
                     outgoing: Number(p.outgoing?.sizes?.[s] ?? 0),
                     incoming: Number(p.incoming?.sizes?.[s] ?? 0),
                     reject: Number(p.reject?.sizes?.[s] ?? 0),
@@ -390,7 +427,6 @@ const buildRows = (data) => {
                 color: rep.color,
                 panel: p.panel,
                 size: "Total",
-                order: Number(data?.order?.total ?? 0),
                 outgoing: Number(p.outgoing?.total ?? 0),
                 incoming: Number(p.incoming?.total ?? 0),
                 reject: Number(p.reject?.total ?? 0),
@@ -405,7 +441,6 @@ const buildRows = (data) => {
 const panelRows = (p) =>
     sizes.value.map((s) => ({
         size: s,
-        order: Number(orderInfo.value.sizes?.[s] ?? 0),
         outgoing: Number(p.outgoing?.sizes?.[s] ?? 0),
         incoming: Number(p.incoming?.sizes?.[s] ?? 0),
         reject: Number(p.reject?.sizes?.[s] ?? 0),
@@ -413,32 +448,45 @@ const panelRows = (p) =>
     }));
 
 const panelTotal = (p) => ({
-    order: Number(orderInfo.value.total ?? 0),
     outgoing: Number(p.outgoing?.total ?? 0),
     incoming: Number(p.incoming?.total ?? 0),
     reject: Number(p.reject?.total ?? 0),
     balance: Number(p.balance?.total ?? 0),
 });
 
+const summaryBalance = computed(
+    () => Number(summaryInfo.value.incoming ?? 0) - Number(summaryInfo.value.outgoing ?? 0)
+);
+
+const allCards = computed(() => {
+    const list = [];
+
+    reportData.value.forEach((rep) => {
+        (rep.panels ?? []).forEach((p) => {
+            list.push({
+                key: `${rep.combine_pro}-${rep.color}-${p.panel}`,
+                style: rep.style,
+                kpno: rep.kpno,
+                combine_pro: rep.combine_pro,
+                color: rep.color,
+                panel: p.panel,
+                data: p,
+            });
+        });
+    });
+
+    return list;
+});
+
 const cards = computed(() => {
     const keyword = searchKeyword.value.trim().toLowerCase();
 
-    if (!keyword) return reportData.value;
+    if (!keyword) return allCards.value;
 
-    return reportData.value
-        .map((rep) => {
-            const headerMatch = [rep.style, rep.kpno, rep.combine_pro, rep.color]
-                .some((v) => String(v ?? "").toLowerCase().includes(keyword));
-
-            if (headerMatch) return rep;
-
-            const panels = (rep.panels ?? []).filter((p) =>
-                String(p.panel ?? "").toLowerCase().includes(keyword)
-            );
-
-            return panels.length ? { ...rep, panels } : null;
-        })
-        .filter(Boolean);
+    return allCards.value.filter((c) =>
+        [c.style, c.kpno, c.combine_pro, c.color, c.panel]
+            .some((v) => String(v ?? "").toLowerCase().includes(keyword))
+    );
 });
 
 const clearData = () => {
@@ -446,6 +494,7 @@ const clearData = () => {
     sizes.value = [];
     reportData.value = [];
     orderInfo.value = { sizes: {}, total: 0 };
+    summaryInfo.value = { incoming: 0, outgoing: 0 };
 };
 
 const loadData = async () => {
@@ -487,6 +536,7 @@ const loadDataFilter = async () => {
         rawData.value = buildRows(data?.data);
         reportData.value = data?.data?.report ?? [];
         orderInfo.value = data?.data?.order ?? { sizes: {}, total: 0 };
+        summaryInfo.value = data?.data?.summary ?? { incoming: 0, outgoing: 0 };
 
     } catch (err) {
         console.error("Failed Load Data:", err);
