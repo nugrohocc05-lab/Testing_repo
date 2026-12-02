@@ -264,11 +264,15 @@ const ActionRenderer = defineComponent({
 const showFirst = (p) => (p.data?.isFirst ? p.value : "");
 
 const rowClass = (p) => {
-    const kind = p.data?.kind;
     const cls = [];
-    if (kind === "order" || kind === "summary") cls.push("font-bold");
+    if (p.data?.kind === "total") cls.push("font-bold");
     if (p.data?.isFirst) cls.push("border-t border-gray-200");
-    if (kind === "data" && p.data?.type_row === "Balance") cls.push("text-red-600");
+    return cls.join(" ");
+};
+
+const balanceClass = (p) => {
+    const cls = [rowClass(p)];
+    if (Number(p.value) < 0) cls.push("text-red-600");
     return cls.join(" ");
 };
 
@@ -324,104 +328,104 @@ const columnDefs = computed(() => [
         cellClass: rowClass,
     },
     {
-        headerName: "Qty",
-        children: [
-            {
-                field: "type_row",
-                headerName: "",
-                minWidth: 110,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                cellClass: rowClass,
-            },
-            ...sizes.value.map((s) => ({
-                field: `size_${s}`,
-                headerName: String(s),
-                minWidth: 70,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                cellClass: rowClass,
-            })),
-            {
-                field: "total",
-                headerName: "Total",
-                minWidth: 90,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                cellClass: rowClass,
-            },
-        ],
+        field: "size",
+        headerName: "Size",
+        minWidth: 80,
+        filter: false,
+        sortable: false,
+        flex: 1,
+        cellClass: rowClass,
+    },
+    {
+        field: "order",
+        headerName: "Order",
+        minWidth: 90,
+        filter: false,
+        sortable: false,
+        flex: 1,
+        cellClass: rowClass,
+    },
+    {
+        field: "outgoing",
+        headerName: "Outgoing",
+        minWidth: 100,
+        filter: false,
+        sortable: false,
+        flex: 1,
+        cellClass: rowClass,
+    },
+    {
+        field: "incoming",
+        headerName: "Incoming",
+        minWidth: 100,
+        filter: false,
+        sortable: false,
+        flex: 1,
+        cellClass: rowClass,
+    },
+    {
+        field: "reject",
+        headerName: "Reject",
+        minWidth: 90,
+        filter: false,
+        sortable: false,
+        flex: 1,
+        cellClass: rowClass,
+    },
+    {
+        field: "balance",
+        headerName: "Balance",
+        minWidth: 90,
+        filter: false,
+        sortable: false,
+        flex: 1,
+        cellClass: balanceClass,
     },
 ]);
 
 const buildRows = (data) => {
     const rows = [];
     const sizeList = data?.sizes ?? [];
-    const sumBalance = {};
-    let sumTotal = 0;
-
-    sizeList.forEach((s) => (sumBalance[s] = 0));
-
-    if (data?.order) {
-        const row = {
-            kind: "order",
-            isFirst: false,
-            type_row: "Order",
-            total: Number(data.order.total ?? 0),
-        };
-        sizeList.forEach((s) => {
-            row[`size_${s}`] = Number(data.order.sizes?.[s] ?? 0);
-        });
-        rows.push(row);
-    }
 
     (data?.report ?? []).forEach((rep) => {
         (rep.panels ?? []).forEach((p) => {
-            ["outgoing", "incoming", "reject", "balance"].forEach((type, i) => {
-                const block = p[type] ?? {};
-
-                const row = {
-                    kind: "data",
+            sizeList.forEach((s, i) => {
+                rows.push({
+                    kind: "size",
                     isFirst: i === 0,
                     style: rep.style,
                     kpno: rep.kpno,
                     combine_pro: rep.combine_pro,
                     color: rep.color,
                     panel: p.panel,
-                    type_row: type.charAt(0).toUpperCase() + type.slice(1),
-                    total: Number(block.total ?? 0),
-                };
-
-                sizeList.forEach((s) => {
-                    const val = Number(block.sizes?.[s] ?? 0);
-                    row[`size_${s}`] = val;
-                    if (type === "balance") sumBalance[s] += val;
+                    size: s,
+                    order: Number(data?.order?.sizes?.[s] ?? 0),
+                    outgoing: Number(p.outgoing?.sizes?.[s] ?? 0),
+                    incoming: Number(p.incoming?.sizes?.[s] ?? 0),
+                    reject: Number(p.reject?.sizes?.[s] ?? 0),
+                    balance: Number(p.balance?.sizes?.[s] ?? 0),
                 });
+            });
 
-                if (type === "balance") sumTotal += row.total;
-
-                rows.push(row);
+            rows.push({
+                kind: "total",
+                isFirst: false,
+                style: rep.style,
+                kpno: rep.kpno,
+                combine_pro: rep.combine_pro,
+                color: rep.color,
+                panel: p.panel,
+                size: "Total",
+                order: Number(data?.order?.total ?? 0),
+                outgoing: Number(p.outgoing?.total ?? 0),
+                incoming: Number(p.incoming?.total ?? 0),
+                reject: Number(p.reject?.total ?? 0),
+                balance: Number(p.balance?.total ?? 0),
             });
         });
     });
 
-    if (rows.length) {
-        const row = {
-            kind: "summary",
-            isFirst: true,
-            type_row: "Summary",
-            total: sumTotal,
-        };
-        sizeList.forEach((s) => {
-            row[`size_${s}`] = sumBalance[s];
-        });
-        rows.push(row);
-    }
-
-    return rows;
+    return rows.map((row, index) => ({ ...row, no: index + 1 }));
 };
 
 const loadData = async () => {
