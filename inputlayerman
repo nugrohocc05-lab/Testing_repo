@@ -63,8 +63,88 @@
                 </div>
             </div>
         </div>
-        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="mb-10 my-zebra-grid"
-            :quickFilterText="searchKeyword" @grid-ready="onGridReady"></UiAgGrid>
+        <div v-if="!cards.length" class="mb-10 rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
+            {{ form.factory && form.kpno ? 'No Data' : 'Select Factory and KP first' }}
+        </div>
+
+        <div class="mb-10 space-y-5">
+            <div
+                v-for="card in cards"
+                :key="`${card.combine_pro}-${card.color}`"
+                class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
+            >
+                <div class="grid grid-cols-2 gap-3 border-b border-gray-200 bg-gray-50 px-5 py-3 sm:grid-cols-4">
+                    <div>
+                        <p class="text-xs text-gray-500">Style</p>
+                        <p class="font-semibold text-gray-800">{{ card.style }}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500">KP</p>
+                        <p class="font-semibold text-gray-800">{{ card.kpno }}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500">PRO</p>
+                        <p class="font-semibold text-gray-800">{{ card.combine_pro }}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500">Color</p>
+                        <p class="font-semibold text-gray-800">{{ card.color }}</p>
+                    </div>
+                </div>
+
+                <div class="space-y-4 p-5">
+                    <div
+                        v-for="p in card.panels"
+                        :key="p.panel"
+                        class="overflow-hidden rounded-lg border border-gray-200"
+                    >
+                        <div class="bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-700">
+                            Panel : {{ p.panel }}
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-gray-200 text-left text-gray-600">
+                                        <th class="px-4 py-2 font-semibold">Size</th>
+                                        <th class="px-4 py-2 text-right font-semibold">Order</th>
+                                        <th class="px-4 py-2 text-right font-semibold">Outgoing</th>
+                                        <th class="px-4 py-2 text-right font-semibold">Incoming</th>
+                                        <th class="px-4 py-2 text-right font-semibold">Reject</th>
+                                        <th class="px-4 py-2 text-right font-semibold">Balance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="r in panelRows(p)" :key="r.size" class="border-b border-gray-100">
+                                        <td class="px-4 py-2">{{ r.size }}</td>
+                                        <td class="px-4 py-2 text-right">{{ r.order }}</td>
+                                        <td class="px-4 py-2 text-right">{{ r.outgoing }}</td>
+                                        <td class="px-4 py-2 text-right">{{ r.incoming }}</td>
+                                        <td class="px-4 py-2 text-right">{{ r.reject }}</td>
+                                        <td class="px-4 py-2 text-right" :class="r.balance < 0 ? 'text-red-600' : ''">{{ r.balance }}</td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr class="bg-gray-50 font-bold">
+                                        <td class="px-4 py-2">Total</td>
+                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).order }}</td>
+                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).outgoing }}</td>
+                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).incoming }}</td>
+                                        <td class="px-4 py-2 text-right">{{ panelTotal(p).reject }}</td>
+                                        <td class="px-4 py-2 text-right" :class="panelTotal(p).balance < 0 ? 'text-red-600' : ''">{{ panelTotal(p).balance }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- grid tersembunyi, hanya sebagai sumber data export PDF / Excel -->
+        <div class="hidden">
+            <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef"
+                :quickFilterText="searchKeyword" @grid-ready="onGridReady"></UiAgGrid>
+        </div>
     </div>
 
     <UiModal v-model="showModal" :title="`Reject This Order?`" size="md">
@@ -124,6 +204,8 @@ const factorys = ref([]);
 const all_kpno = ref([]);
 const factory = ref('');
 const sizes = ref([]);
+const reportData = ref([]);
+const orderInfo = ref({ sizes: {}, total: 0 });
 
 const defaultColDef = {
   sortable: true,
@@ -261,126 +343,18 @@ const ActionRenderer = defineComponent({
     },
 });
 
-const showFirst = (p) => (p.data?.isFirst ? p.value : "");
-
-const rowClass = (p) => {
-    const cls = [];
-    if (p.data?.kind === "total") cls.push("font-bold");
-    if (p.data?.isFirst) cls.push("border-t border-gray-200");
-    return cls.join(" ");
-};
-
-const balanceClass = (p) => {
-    const cls = [rowClass(p)];
-    if (Number(p.value) < 0) cls.push("text-red-600");
-    return cls.join(" ");
-};
-
 const columnDefs = computed(() => [
-    {
-        field: "style",
-        headerName: "Style",
-        minWidth: 110,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showFirst,
-        cellClass: rowClass,
-    },
-    {
-        field: "kpno",
-        headerName: "KP",
-        minWidth: 110,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showFirst,
-        cellClass: rowClass,
-    },
-    {
-        field: "combine_pro",
-        headerName: "PRO",
-        minWidth: 130,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showFirst,
-        cellClass: rowClass,
-    },
-    {
-        field: "color",
-        headerName: "Color",
-        minWidth: 100,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showFirst,
-        cellClass: rowClass,
-    },
-    {
-        field: "panel",
-        headerName: "Panel",
-        minWidth: 150,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showFirst,
-        cellClass: rowClass,
-    },
-    {
-        field: "size",
-        headerName: "Size",
-        minWidth: 80,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: rowClass,
-    },
-    {
-        field: "order",
-        headerName: "Order",
-        minWidth: 90,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: rowClass,
-    },
-    {
-        field: "outgoing",
-        headerName: "Outgoing",
-        minWidth: 100,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: rowClass,
-    },
-    {
-        field: "incoming",
-        headerName: "Incoming",
-        minWidth: 100,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: rowClass,
-    },
-    {
-        field: "reject",
-        headerName: "Reject",
-        minWidth: 90,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: rowClass,
-    },
-    {
-        field: "balance",
-        headerName: "Balance",
-        minWidth: 90,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: balanceClass,
-    },
+    { field: "style", headerName: "Style", filter: false, sortable: false },
+    { field: "kpno", headerName: "KP", filter: false, sortable: false },
+    { field: "combine_pro", headerName: "PRO", filter: false, sortable: false },
+    { field: "color", headerName: "Color", filter: false, sortable: false },
+    { field: "panel", headerName: "Panel", filter: false, sortable: false },
+    { field: "size", headerName: "Size", filter: false, sortable: false },
+    { field: "order", headerName: "Order", filter: false, sortable: false },
+    { field: "outgoing", headerName: "Outgoing", filter: false, sortable: false },
+    { field: "incoming", headerName: "Incoming", filter: false, sortable: false },
+    { field: "reject", headerName: "Reject", filter: false, sortable: false },
+    { field: "balance", headerName: "Balance", filter: false, sortable: false },
 ]);
 
 const buildRows = (data) => {
@@ -428,6 +402,52 @@ const buildRows = (data) => {
     return rows.map((row, index) => ({ ...row, no: index + 1 }));
 };
 
+const panelRows = (p) =>
+    sizes.value.map((s) => ({
+        size: s,
+        order: Number(orderInfo.value.sizes?.[s] ?? 0),
+        outgoing: Number(p.outgoing?.sizes?.[s] ?? 0),
+        incoming: Number(p.incoming?.sizes?.[s] ?? 0),
+        reject: Number(p.reject?.sizes?.[s] ?? 0),
+        balance: Number(p.balance?.sizes?.[s] ?? 0),
+    }));
+
+const panelTotal = (p) => ({
+    order: Number(orderInfo.value.total ?? 0),
+    outgoing: Number(p.outgoing?.total ?? 0),
+    incoming: Number(p.incoming?.total ?? 0),
+    reject: Number(p.reject?.total ?? 0),
+    balance: Number(p.balance?.total ?? 0),
+});
+
+const cards = computed(() => {
+    const keyword = searchKeyword.value.trim().toLowerCase();
+
+    if (!keyword) return reportData.value;
+
+    return reportData.value
+        .map((rep) => {
+            const headerMatch = [rep.style, rep.kpno, rep.combine_pro, rep.color]
+                .some((v) => String(v ?? "").toLowerCase().includes(keyword));
+
+            if (headerMatch) return rep;
+
+            const panels = (rep.panels ?? []).filter((p) =>
+                String(p.panel ?? "").toLowerCase().includes(keyword)
+            );
+
+            return panels.length ? { ...rep, panels } : null;
+        })
+        .filter(Boolean);
+});
+
+const clearData = () => {
+    rawData.value = [];
+    sizes.value = [];
+    reportData.value = [];
+    orderInfo.value = { sizes: {}, total: 0 };
+};
+
 const loadData = async () => {
     await loadDataFilter();
 };
@@ -439,8 +459,7 @@ const loadFilter = async () => {
 
 const onChangeFactory = async () => {
     form.value.kpno = "";
-    rawData.value = [];
-    sizes.value = [];
+    clearData();
 
     await nextTick();
     await loadDatakpno();
@@ -448,8 +467,7 @@ const onChangeFactory = async () => {
 
 const loadDataFilter = async () => {
     if (!form.value.factory || !form.value.kpno) {
-        rawData.value = [];
-        sizes.value = [];
+        clearData();
         return;
     }
 
@@ -467,10 +485,12 @@ const loadDataFilter = async () => {
 
         sizes.value = data?.data?.sizes ?? [];
         rawData.value = buildRows(data?.data);
+        reportData.value = data?.data?.report ?? [];
+        orderInfo.value = data?.data?.order ?? { sizes: {}, total: 0 };
 
     } catch (err) {
         console.error("Failed Load Data:", err);
-        rawData.value = [];
+        clearData();
 
         if (err?.response?.status === 401) {
             router.push("/login");
@@ -533,8 +553,7 @@ const resetFilter = async () => {
     form.value.kpno = "";
     form.value.factory = "";
     all_kpno.value = [];
-    rawData.value = [];
-    sizes.value = [];
+    clearData();
 
     await nextTick();
     await loadDataFilter();
