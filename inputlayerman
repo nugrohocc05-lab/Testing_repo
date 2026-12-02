@@ -156,6 +156,7 @@ const onGridReady = (params) => {
 
 const getExportColumns = () => {
     return columnDefs.value
+        .flatMap((col) => col.children ?? [col])
         .filter((col) => {
             return (
                 col.field &&
@@ -260,84 +261,131 @@ const ActionRenderer = defineComponent({
     },
 });
 
+const showFirst = (p) => (p.data?.isFirst ? p.value : "");
+
+const rowClass = (p) => {
+    const kind = p.data?.kind;
+    const cls = [];
+    if (kind === "order" || kind === "summary") cls.push("font-bold");
+    if (p.data?.isFirst) cls.push("border-t border-gray-200");
+    if (kind === "data" && p.data?.type_row === "Balance") cls.push("text-red-600");
+    return cls.join(" ");
+};
+
 const columnDefs = computed(() => [
-    {
-        headerName: "No",
-        field: "no",
-        width: 80,
-        filter: false,
-        resizable: false,
-    },
     {
         field: "style",
         headerName: "Style",
-        minWidth: 100,
+        minWidth: 110,
         filter: false,
+        sortable: false,
         flex: 1,
+        valueFormatter: showFirst,
+        cellClass: rowClass,
     },
     {
         field: "kpno",
         headerName: "KP",
-        minWidth: 100,
+        minWidth: 110,
         filter: false,
+        sortable: false,
         flex: 1,
+        valueFormatter: showFirst,
+        cellClass: rowClass,
     },
     {
         field: "combine_pro",
         headerName: "PRO",
-        minWidth: 100,
+        minWidth: 130,
         filter: false,
+        sortable: false,
         flex: 1,
+        valueFormatter: showFirst,
+        cellClass: rowClass,
     },
     {
         field: "color",
         headerName: "Color",
         minWidth: 100,
         filter: false,
+        sortable: false,
         flex: 1,
+        valueFormatter: showFirst,
+        cellClass: rowClass,
     },
     {
         field: "panel",
         headerName: "Panel",
-        minWidth: 100,
+        minWidth: 150,
         filter: false,
+        sortable: false,
         flex: 1,
+        valueFormatter: showFirst,
+        cellClass: rowClass,
     },
     {
-        field: "type_row",
-        headerName: "Type",
-        minWidth: 100,
-        filter: false,
-        flex: 1,
-    },
-    ...sizes.value.map((s) => ({
-        field: `size_${s}`,
-        headerName: String(s),
-        minWidth: 80,
-        filter: false,
-        flex: 1,
-    })),
-    {
-        field: "total",
-        headerName: "Total",
-        minWidth: 100,
-        filter: false,
-        flex: 1,
+        headerName: "Qty",
+        children: [
+            {
+                field: "type_row",
+                headerName: "",
+                minWidth: 110,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                cellClass: rowClass,
+            },
+            ...sizes.value.map((s) => ({
+                field: `size_${s}`,
+                headerName: String(s),
+                minWidth: 70,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                cellClass: rowClass,
+            })),
+            {
+                field: "total",
+                headerName: "Total",
+                minWidth: 90,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                cellClass: rowClass,
+            },
+        ],
     },
 ]);
 
 const buildRows = (data) => {
     const rows = [];
-    let no = 1;
     const sizeList = data?.sizes ?? [];
+    const sumBalance = {};
+    let sumTotal = 0;
+
+    sizeList.forEach((s) => (sumBalance[s] = 0));
+
+    if (data?.order) {
+        const row = {
+            kind: "order",
+            isFirst: false,
+            type_row: "Order",
+            total: Number(data.order.total ?? 0),
+        };
+        sizeList.forEach((s) => {
+            row[`size_${s}`] = Number(data.order.sizes?.[s] ?? 0);
+        });
+        rows.push(row);
+    }
 
     (data?.report ?? []).forEach((rep) => {
         (rep.panels ?? []).forEach((p) => {
-            ["outgoing", "incoming", "reject", "balance"].forEach((type) => {
+            ["outgoing", "incoming", "reject", "balance"].forEach((type, i) => {
                 const block = p[type] ?? {};
 
                 const row = {
-                    no: no++,
+                    kind: "data",
+                    isFirst: i === 0,
                     style: rep.style,
                     kpno: rep.kpno,
                     combine_pro: rep.combine_pro,
@@ -348,13 +396,30 @@ const buildRows = (data) => {
                 };
 
                 sizeList.forEach((s) => {
-                    row[`size_${s}`] = Number(block.sizes?.[s] ?? 0);
+                    const val = Number(block.sizes?.[s] ?? 0);
+                    row[`size_${s}`] = val;
+                    if (type === "balance") sumBalance[s] += val;
                 });
+
+                if (type === "balance") sumTotal += row.total;
 
                 rows.push(row);
             });
         });
     });
+
+    if (rows.length) {
+        const row = {
+            kind: "summary",
+            isFirst: true,
+            type_row: "Summary",
+            total: sumTotal,
+        };
+        sizeList.forEach((s) => {
+            row[`size_${s}`] = sumBalance[s];
+        });
+        rows.push(row);
+    }
 
     return rows;
 };
