@@ -1,6 +1,6 @@
 <template>
     <div class="px-6">
-        <UiTitle align="center" title="Artwork Output Report"/>
+        <UiTitle align="center" title="Delivery Finish Goods"/>
         <div class="mb-4 grid w-full grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-12">
             <div class="xl:col-span-2">
                 <UiMultiSelect
@@ -9,21 +9,21 @@
                     label="Factory"
                     placeholder="-- Select Factory --"
                     class="w-full"
-                    @update:model-value="onFactoryChange"
+                    @update:model-value="onChangeFactory"
+                />
+            </div>
+            <div class="xl:col-span-2">
+                <UiMultiSelect
+                    v-model="form.kpno"
+                    :options="all_kpno"
+                    label="KP"
+                    :placeholder="form.factory ? '-- Select KP --' : '-- Select Factory First --'"
+                    :disabled="!form.factory"
+                    class="w-full"
+                    @update:model-value="loadFilter"
                 />
             </div>
 
-            <!-- KP hanya tampil setelah Factory dipilih -->
-            <div v-if="hasFactory" class="xl:col-span-2">
-                <UiMultiSelect
-                    v-model="form.kp"
-                    :options="all_kp"
-                    label="KP"
-                    placeholder="-- Select KP --"
-                    class="w-full"
-                    @update:model-value="onKpChange"
-                />
-            </div>
 
             <div class="flex w-full gap-2 xl:col-span-3 items-end">
                 <UiButton
@@ -34,7 +34,7 @@
                     Reset
                 </UiButton>
             </div>
-
+            
             <div class="flex w-full items-end justify-end gap-2 xl:col-span-4 xl:col-start-9">
                 <div class="flex shrink-0 items-center gap-1">
                     <UiTooltip content="PDF" position="bottom">
@@ -49,7 +49,7 @@
                         </UiButton>
                     </UiTooltip>
                 </div>
-
+                
                 <div class="min-w-0 w-50">
                     <UiInput
                         v-model="searchKeyword"
@@ -121,7 +121,9 @@ const searchKeyword = ref('')
 const originalForm = ref(null)
 const gridApi = ref(null);
 const factorys = ref([]);
-const all_kp = ref([]);
+const all_kpno = ref([]);
+const factory = ref('');
+const sizes = ref([]);
 
 const defaultColDef = {
   sortable: true,
@@ -136,14 +138,9 @@ const confimForm = ref({
 
 const form = ref({
     factory: "",
-    kp: "",
+    kpno: "",
+    date_filter: ""
 });
-
-// Support nilai string maupun array (UiMultiSelect)
-const hasValue = (val) => Array.isArray(val) ? val.length > 0 : !!val;
-const toParam = (val) => Array.isArray(val) ? val.join(",") : val;
-
-const hasFactory = computed(() => hasValue(form.value.factory));
 
 const isFormChanged = computed(() => {
     if (!originalForm.value) return false
@@ -158,7 +155,7 @@ const onGridReady = (params) => {
 };
 
 const getExportColumns = () => {
-    return columnDefs
+    return columnDefs.value
         .filter((col) => {
             return (
                 col.field &&
@@ -263,27 +260,13 @@ const ActionRenderer = defineComponent({
     },
 });
 
-const columnDefs = [
+const columnDefs = computed(() => [
     {
         headerName: "No",
         field: "no",
         width: 80,
         filter: false,
         resizable: false,
-    },
-    {
-        field: "combine_pro",
-        headerName: "PRO",
-        minWidth: 100,
-        filter: false,
-        flex: 1,
-    },
-    {
-        field: "ordernumber",
-        headerName: "Order Number",
-        minWidth: 100,
-        filter: false,
-        flex: 1,
     },
     {
         field: "style",
@@ -293,92 +276,111 @@ const columnDefs = [
         flex: 1,
     },
     {
-        field: "deliverydate",
-        headerName: "Delivery Date",
+        field: "kpno",
+        headerName: "KP",
         minWidth: 100,
         filter: false,
         flex: 1,
     },
     {
-        field: "total_order",
-        headerName: "Total Order",
+        field: "combine_pro",
+        headerName: "PRO",
         minWidth: 100,
         filter: false,
         flex: 1,
     },
     {
-        field: "total_inspection",
-        headerName: "Total Inspection",
+        field: "color",
+        headerName: "Color",
         minWidth: 100,
         filter: false,
         flex: 1,
     },
     {
-        field: "sent",
-        headerName: "Sent",
+        field: "panel",
+        headerName: "Panel",
         minWidth: 100,
         filter: false,
         flex: 1,
     },
     {
-        field: "delivered",
-        headerName: "Delivered",
+        field: "type_row",
+        headerName: "Type",
         minWidth: 100,
         filter: false,
         flex: 1,
     },
-    {
-        headerName: "Action",
+    ...sizes.value.map((s) => ({
+        field: `size_${s}`,
+        headerName: String(s),
         minWidth: 80,
-        maxWidth: 120,
-        sortable: false,
         filter: false,
-        resizable: false,
-        cellRenderer: ActionRenderer,
+        flex: 1,
+    })),
+    {
+        field: "total",
+        headerName: "Total",
+        minWidth: 100,
+        filter: false,
+        flex: 1,
     },
-];
+]);
 
-// ---------- Load data ----------
+const buildRows = (data) => {
+    const rows = [];
+    let no = 1;
+    const sizeList = data?.sizes ?? [];
 
-const loadDataFilter = async () => {
-    try {
-        loading.show();
+    (data?.report ?? []).forEach((rep) => {
+        (rep.panels ?? []).forEach((p) => {
+            ["outgoing", "incoming", "reject", "balance"].forEach((type) => {
+                const block = p[type] ?? {};
 
-        const params = new URLSearchParams();
+                const row = {
+                    no: no++,
+                    style: rep.style,
+                    kpno: rep.kpno,
+                    combine_pro: rep.combine_pro,
+                    color: rep.color,
+                    panel: p.panel,
+                    type_row: type.charAt(0).toUpperCase() + type.slice(1),
+                    total: Number(block.total ?? 0),
+                };
 
-        if (hasValue(form.value.factory)) {
-            params.append("factory", toParam(form.value.factory));
-        }
+                sizeList.forEach((s) => {
+                    row[`size_${s}`] = Number(block.sizes?.[s] ?? 0);
+                });
 
-        // KP hanya dikirim jika factory sudah dipilih
-        if (hasFactory.value && hasValue(form.value.kp)) {
-            params.append("kpno", toParam(form.value.kp));
-        }
+                rows.push(row);
+            });
+        });
+    });
 
-        const endpoint = `/api/v1/artwork/artwork-output-report/getdata?${params.toString()}`;
-
-        const { data } = await api.get(endpoint);
-
-        rawData.value = (data?.data ?? []).map((item, index) => ({
-            ...item,
-            no: index + 1,
-        }));
-
-    } catch (err) {
-        console.error("Failed Load Data:", err);
-
-        if (err?.response?.status === 401) {
-            router.push("/login");
-        }
-    } finally {
-        loading.hide();
-    }
+    return rows;
 };
 
-const loadDataKp = async () => {
-    // Tanpa factory, tidak ada KP yang dimuat
-    if (!hasFactory.value) {
-        all_kp.value = [];
+const loadData = async () => {
+    await loadDataFilter();
+};
+
+const loadFilter = async () => {
+    await nextTick();
+    await loadDataFilter();
+};
+
+const onChangeFactory = async () => {
+    form.value.kpno = "";
+    rawData.value = [];
+    sizes.value = [];
+
+    await nextTick();
+    await loadDatakpno();
+};
+
+const loadDataFilter = async () => {
+    if (!form.value.factory || !form.value.kpno) {
+        rawData.value = [];
+        sizes.value = [];
         return;
     }
 
@@ -386,17 +388,20 @@ const loadDataKp = async () => {
         loading.show();
 
         const params = new URLSearchParams();
-        params.append("factory", toParam(form.value.factory));
 
-        const endpoint = `/api/v1/artwork/artwork-output-report/select-kp?${params.toString()}`;
+        params.append("factory", form.value.factory);
+        params.append("kpno", form.value.kpno);
+
+        const endpoint = `/api/v1/artwork/artwork-output-report/getdata?${params.toString()}`;
+
         const { data } = await api.get(endpoint);
 
-        all_kp.value = (data?.data ?? []).map((item) => ({
-            value: item,
-            label: item,
-        }));
+        sizes.value = data?.data?.sizes ?? [];
+        rawData.value = buildRows(data?.data);
+
     } catch (err) {
-        all_kp.value = [];
+        console.error("Failed Load Data:", err);
+        rawData.value = [];
 
         if (err?.response?.status === 401) {
             router.push("/login");
@@ -424,40 +429,46 @@ const loadDataFactory = async () => {
     }
 };
 
-// ---------- Filter handlers ----------
+const loadDatakpno = async () => {
+    all_kpno.value = [];
 
-const onFactoryChange = async () => {
-    await nextTick();
+    if (!form.value.factory) return;
 
-    // Factory berubah -> KP lama tidak valid lagi
-    form.value.kp = "";
-    all_kp.value = [];
+    try {
+        loading.show();
+        const endpoint = `/api/v1/artwork/artwork-output-report/select-kp?factory=${form.value.factory}`;
+        const { data } = await api.get(endpoint);
 
-    await loadDataKp();
-    await loadDataFilter();
-};
-
-const onKpChange = async () => {
-    await nextTick();
-    await loadDataFilter();
-};
-
-const resetFilter = async () => {
-    form.value.factory = "";
-    form.value.kp = "";
-    all_kp.value = [];
-
-    await nextTick();
-    await loadDataFilter();
+        all_kpno.value = (data?.data ?? []).map((item) => ({
+            value: item.kpno,
+            label: item.kpno,
+        }));
+    } catch (err) {
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
+    } finally {
+        loading.hide();
+    }
 };
 
 onMounted(() => {
-    loadDataFilter();
     loadDataFactory();
 });
 
 onActivated(() => {
-    loadDataFilter();
+    loadData();
 });
+
+const resetFilter = async () => {
+    form.value.kpno = "";
+    form.value.factory = "";
+    all_kpno.value = [];
+    rawData.value = [];
+    sizes.value = [];
+
+    await nextTick();
+    await loadDataFilter();
+};
 
 </script>
