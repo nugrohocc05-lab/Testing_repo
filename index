@@ -1,6 +1,6 @@
 <template>
     <div class="px-6">
-        <UiTitle align="center" title="Panel Receive Process"/>
+        <UiTitle align="center" title="Delivery Finish Goods"/>
         <div class="mb-4 grid w-full grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-12">
             <div class="xl:col-span-2">
                 <UiMultiSelect
@@ -9,7 +9,7 @@
                     label="Factory"
                     placeholder="-- Select Factory --"
                     class="w-full"
-                    @update:model-value="loadFilter"
+                    @update:model-value="onChangeFactory"
                 />
             </div>
             <div class="xl:col-span-2">
@@ -17,12 +17,13 @@
                     v-model="form.kpno"
                     :options="all_kpno"
                     label="KP"
-                    placeholder="-- Select KP --"
-                    class="w-full"
+                    :placeholder="form.factory ? '-- Select KP --' : '-- Select Factory First --'"
                     :disabled="!form.factory"
-                    @update:model-value="loadDataFilter"
-                />                
+                    class="w-full"
+                    @update:model-value="loadFilter"
+                />
             </div>
+
 
             <div class="flex w-full gap-2 xl:col-span-3 items-end">
                 <UiButton
@@ -62,8 +63,84 @@
                 </div>
             </div>
         </div>
-        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="mb-10 my-zebra-grid"
-            :quickFilterText="searchKeyword" @grid-ready="onGridReady"></UiAgGrid>
+
+        <div v-if="!reportData.length" class="mb-10 rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
+            {{ form.factory && form.kpno ? 'No Data' : 'Select Factory and KP first' }}
+        </div>
+
+        <template v-else>
+            <div class="mb-2 flex items-center justify-between gap-2">
+                <p class="text-xs text-gray-500">
+                    Klik baris untuk membuka rincian. Induk = jumlah anaknya. Balance = Incoming - Outgoing.
+                </p>
+                <div class="flex shrink-0 gap-2">
+                    <UiButton variant="secondary" @click="expandAll">Expand All</UiButton>
+                    <UiButton variant="secondary" @click="collapseAll">Collapse All</UiButton>
+                </div>
+            </div>
+
+            <div v-if="!cards.length" class="mb-10 rounded-xl border border-dashed border-gray-300 py-8 text-center text-gray-400">
+                Data tidak ditemukan
+            </div>
+
+            <div v-else class="mb-10 overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-gray-200 bg-gray-50 text-gray-600">
+                            <th class="px-3 py-2 text-left font-semibold">Description</th>
+                            <th class="px-3 py-2 text-right font-semibold">Order</th>
+                            <th class="px-3 py-2 text-right font-semibold">Outgoing</th>
+                            <th class="px-3 py-2 text-right font-semibold">Incoming</th>
+                            <th class="px-3 py-2 text-right font-semibold">Reject</th>
+                            <th class="px-3 py-2 text-right font-semibold">Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr
+                            v-for="r in treeRows"
+                            :key="r.id"
+                            :class="rowClass(r)"
+                            @click="r.hasChildren && toggleNode(r.id)"
+                        >
+                            <td class="py-2 pr-3" :style="{ paddingLeft: (r.level * 24 + 12) + 'px' }">
+                                <div class="flex items-center gap-2">
+                                    <i
+                                        v-if="r.hasChildren"
+                                        :class="r.open ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"
+                                        class="w-3 text-xs text-gray-400"
+                                    ></i>
+                                    <span v-else class="inline-block w-3"></span>
+                                    <div>
+                                        <p>{{ r.label }}</p>
+                                        <p v-if="r.sub" class="text-xs font-normal text-gray-500">{{ r.sub }}</p>
+                                        <div v-if="r.kind === 'kp'" class="mt-1 flex flex-wrap gap-1">
+                                            <span
+                                                v-for="sz in sizes"
+                                                :key="sz"
+                                                class="rounded bg-white px-2 py-0.5 text-xs font-normal text-gray-600 ring-1 ring-gray-200"
+                                            >
+                                                {{ sz }} : {{ num(orderInfo.sizes?.[sz]) }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-3 py-2 text-right">{{ r.order ?? '-' }}</td>
+                            <td class="px-3 py-2 text-right">{{ r.outgoing }}</td>
+                            <td class="px-3 py-2 text-right">{{ r.incoming }}</td>
+                            <td class="px-3 py-2 text-right">{{ r.reject }}</td>
+                            <td class="px-3 py-2 text-right" :class="r.balance < 0 ? 'text-red-600' : ''">{{ r.balance }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </template>
+
+        <!-- grid tersembunyi, hanya sebagai sumber data export PDF / Excel -->
+        <div class="hidden">
+            <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef"
+                :quickFilterText="searchKeyword" @grid-ready="onGridReady"></UiAgGrid>
+        </div>
     </div>
 
     <UiModal v-model="showModal" :title="`Reject This Order?`" size="md">
@@ -121,7 +198,11 @@ const originalForm = ref(null)
 const gridApi = ref(null);
 const factorys = ref([]);
 const all_kpno = ref([]);
+const factory = ref('');
 const sizes = ref([]);
+const reportData = ref([]);
+const orderInfo = ref({ sizes: {}, total: 0 });
+const expanded = ref({ kp: true });
 
 const defaultColDef = {
   sortable: true,
@@ -153,10 +234,16 @@ const onGridReady = (params) => {
 };
 
 const getExportColumns = () => {
-    const flatColumns = columnDefs.value.flatMap((col) => col.children ?? [col]);
-
-    return flatColumns
-        .filter((col) => col.field && col.headerName)
+    return columnDefs.value
+        .flatMap((col) => col.children ?? [col])
+        .filter((col) => {
+            return (
+                col.field &&
+                col.headerName &&
+                col.field !== "no" ||
+                col.field === "no"
+            );
+        })
         .map((col) => ({
             header: col.headerName,
             field: col.field,
@@ -171,12 +258,12 @@ const onBtnExport = () => {
 
     const columns = getExportColumns();
 
-    const fileName = `panel-receive-process-${datetime.replace(' ', '_')}.xlsx`;
+    const fileName = `receiving-finish-goods-${datetime.replace(' ', '_')}.xlsx`;
 
     exportToExcel({
-        title: `Panel Receive Process ${datetime}`,
+        title: `Receiving Finish Goods ${datetime}`,
         fileName,
-        sheetName: "Panel Receive Process",
+        sheetName: "Receiving Finish Goods",
         headers: columns.map(col => col.header),
         fields: columns.map(col => col.field),
         gridData: gridApi,
@@ -191,10 +278,10 @@ const onBtnExportPdf = () => {
 
     const columns = getExportColumns();
 
-    const nameFile = `panel-receive-process-${datetime.replace(' ', '_')}`;
+    const nameFile = `receiving-finish-goods-${datetime.replace(' ', '_')}`;
 
     exportToPdf({
-        title: `Panel Receive Process ${datetime}`,
+        title: `Receiving Finish Goods ${datetime}`,
         fileName: nameFile,
         headers: columns.map(col => col.header),
         fields: columns.map(col => col.field),
@@ -253,128 +340,250 @@ const ActionRenderer = defineComponent({
     },
 });
 
+// ---------- Kolom untuk export (data datar) ----------
 const columnDefs = computed(() => [
-    {
-        headerName: "Date",
-        field: "date",
-        minWidth: 110,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "DO Number",
-        field: "do_number",
-        minWidth: 150,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "Style",
-        field: "style",
-        minWidth: 110,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "KP",
-        field: "kpno",
-        minWidth: 130,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "PRO",
-        field: "pro",
-        minWidth: 130,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "Color",
-        field: "color",
-        minWidth: 90,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "Group",
-        field: "group",
-        minWidth: 110,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "Bundle Number",
-        field: "bundle",
-        minWidth: 120,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "Cutting Number",
-        field: "cutseq",
-        minWidth: 120,
-        filter: false,
-        flex: 1,
-    },
-    {
-        headerName: "Size",
-        marryChildren: true,
-        children: sizes.value.map((size) => ({
-            headerName: size,
-            field: `size_${size}`,
-            width: 75,
-            filter: false,
-        })),
-    },
-    {
-        headerName: "Total",
-        field: "total",
-        width: 90,
-        filter: false,
-    },
+    { field: "style", headerName: "Style", filter: false, sortable: false },
+    { field: "kpno", headerName: "KP", filter: false, sortable: false },
+    { field: "combine_pro", headerName: "PRO", filter: false, sortable: false },
+    { field: "color", headerName: "Color", filter: false, sortable: false },
+    { field: "panel", headerName: "Panel", filter: false, sortable: false },
+    { field: "size", headerName: "Size", filter: false, sortable: false },
+    { field: "order", headerName: "Order", filter: false, sortable: false },
+    { field: "outgoing", headerName: "Outgoing", filter: false, sortable: false },
+    { field: "incoming", headerName: "Incoming", filter: false, sortable: false },
+    { field: "reject", headerName: "Reject", filter: false, sortable: false },
+    { field: "balance", headerName: "Balance", filter: false, sortable: false },
 ]);
 
-// Cari semua record paling dalam (yang punya "ods" dan "barcode") di struktur bersarang
-const collectRecords = (node, result = []) => {
-    if (!node || typeof node !== "object") return result;
+const num = (v) => Number(v ?? 0);
 
-    if (Array.isArray(node)) {
-        node.forEach((item) => collectRecords(item, result));
-    } else if (node.ods && node.barcode) {
-        result.push(node);
-    } else {
-        Object.values(node).forEach((item) => collectRecords(item, result));
-    }
+// ---------- Helper tampilan ----------
+const panelRows = (p) =>
+    sizes.value.map((s) => ({
+        size: s,
+        order: num(orderInfo.value.sizes?.[s]),
+        outgoing: num(p.outgoing?.sizes?.[s]),
+        incoming: num(p.incoming?.sizes?.[s]),
+        reject: num(p.reject?.sizes?.[s]),
+        balance: num(p.balance?.sizes?.[s]),
+    }));
 
-    return result;
+const panelTotal = (p) => ({
+    order: num(orderInfo.value.total),
+    outgoing: num(p.outgoing?.total),
+    incoming: num(p.incoming?.total),
+    reject: num(p.reject?.total),
+    balance: num(p.balance?.total),
+});
+
+const sumPanels = (panels) => {
+    const totals = { outgoing: 0, incoming: 0, reject: 0, balance: 0 };
+
+    (panels ?? []).forEach((p) => {
+        const t = panelTotal(p);
+        totals.outgoing += t.outgoing;
+        totals.incoming += t.incoming;
+        totals.reject += t.reject;
+        totals.balance += t.balance;
+    });
+
+    return totals;
 };
 
-// Ratakan data jadi 1 baris per record, lalu pivot nmsize menjadi kolom ukuran
-const buildRows = (apiData, sizeList) => {
-    return collectRecords(apiData).map((item, index) => {
-        const qty = Number(item.qty_receive) || 0;
+const proId = (card) => `pro:${card.key}`;
+const panelId = (card, p) => `panel:${card.key}|${p.panel}`;
 
-        const row = {
-            no: index + 1,
-            date: item.date,
-            do_number: item.delivery_order_id_receive,
-            style: item.ods.nmstyle,
-            kpno: item.ods.kpno,
-            pro: item.ods.combine_pro,
-            color: item.ods.nmcolor,
-            group: item.ods.nmgroup,
-            bundle: item.bundle,
-            cutseq: item.ods.cutseq,
-            total: qty,
-        };
+const toggleNode = (id) => {
+    expanded.value[id] = !expanded.value[id];
+};
 
-        sizeList.forEach((size) => {
-            row[`size_${size}`] = String(item.ods.nmsize) === String(size) ? qty : 0;
+const expandAll = () => {
+    const all = { kp: true };
+
+    cards.value.forEach((card) => {
+        all[proId(card)] = true;
+        card.panels.forEach((p) => {
+            all[panelId(card, p)] = true;
+        });
+    });
+
+    expanded.value = all;
+};
+
+const collapseAll = () => {
+    expanded.value = { kp: true };
+};
+
+const rowClass = (r) => {
+    const base = "border-b border-gray-100 ";
+    const pointer = r.hasChildren ? "cursor-pointer hover:bg-sky-50 " : "";
+
+    if (r.kind === "kp") return base + pointer + "bg-gray-100 font-bold";
+    if (r.kind === "pro") return base + pointer + "bg-gray-50 font-semibold";
+    if (r.kind === "panel") return base + pointer + "font-medium";
+    return base + "text-gray-600";
+};
+
+// ---------- Tree: KP > PRO/Color > Panel > Size ----------
+const treeRows = computed(() => {
+    const rows = [];
+    const list = cards.value;
+
+    if (!list.length) return rows;
+
+    const allPanels = list.flatMap((card) => card.panels);
+    const kpTotals = sumPanels(allPanels);
+
+    rows.push({
+        id: "kp",
+        level: 0,
+        kind: "kp",
+        label: `KP ${list[0].kpno}`,
+        sub: `${list.length} PRO / Color`,
+        order: num(orderInfo.value.total),
+        ...kpTotals,
+        hasChildren: true,
+        open: !!expanded.value.kp,
+    });
+
+    if (!expanded.value.kp) return rows;
+
+    list.forEach((card) => {
+        const idPro = proId(card);
+        const proOpen = !!expanded.value[idPro];
+
+        rows.push({
+            id: idPro,
+            level: 1,
+            kind: "pro",
+            label: `PRO ${card.combine_pro} · ${card.color}`,
+            sub: `Style ${card.style}`,
+            order: null,
+            ...sumPanels(card.panels),
+            hasChildren: true,
+            open: proOpen,
         });
 
-        return row;
+        if (!proOpen) return;
+
+        card.panels.forEach((p) => {
+            const idPanel = panelId(card, p);
+            const panelOpen = !!expanded.value[idPanel];
+
+            rows.push({
+                id: idPanel,
+                level: 2,
+                kind: "panel",
+                label: p.panel,
+                sub: "",
+                order: null,
+                ...panelTotal(p),
+                hasChildren: true,
+                open: panelOpen,
+            });
+
+            if (!panelOpen) return;
+
+            panelRows(p).forEach((r) => {
+                rows.push({
+                    id: `${idPanel}|${r.size}`,
+                    level: 3,
+                    kind: "size",
+                    label: `Size ${r.size}`,
+                    sub: "",
+                    order: null,
+                    outgoing: r.outgoing,
+                    incoming: r.incoming,
+                    reject: r.reject,
+                    balance: r.balance,
+                    hasChildren: false,
+                    open: false,
+                });
+            });
+        });
     });
+
+    return rows;
+});
+
+// ---------- Card (satu card = satu PRO / Color) ----------
+const allCards = computed(() =>
+    reportData.value.map((rep) => ({
+        key: `${rep.combine_pro}-${rep.color}`,
+        style: rep.style,
+        kpno: rep.kpno,
+        combine_pro: rep.combine_pro,
+        color: rep.color,
+        panels: rep.panels ?? [],
+    }))
+);
+
+const cards = computed(() => {
+    const keyword = searchKeyword.value.trim().toLowerCase();
+
+    if (!keyword) return allCards.value;
+
+    const has = (v) => String(v ?? "").toLowerCase().includes(keyword);
+
+    return allCards.value
+        .map((card) => {
+            if ([card.style, card.kpno, card.combine_pro, card.color].some(has)) return card;
+
+            const panels = card.panels.filter((p) => has(p.panel));
+
+            return panels.length ? { ...card, panels } : null;
+        })
+        .filter(Boolean);
+});
+
+// ---------- Data datar (hanya untuk export PDF / Excel) ----------
+const buildRows = (data) => {
+    const rows = [];
+    const sizeList = data?.sizes ?? [];
+
+    (data?.report ?? []).forEach((rep) => {
+        (rep.panels ?? []).forEach((p) => {
+            sizeList.forEach((s) => {
+                rows.push({
+                    style: rep.style,
+                    kpno: rep.kpno,
+                    combine_pro: rep.combine_pro,
+                    color: rep.color,
+                    panel: p.panel,
+                    size: s,
+                    order: num(data?.order?.sizes?.[s]),
+                    outgoing: num(p.outgoing?.sizes?.[s]),
+                    incoming: num(p.incoming?.sizes?.[s]),
+                    reject: num(p.reject?.sizes?.[s]),
+                    balance: num(p.balance?.sizes?.[s]),
+                });
+            });
+
+            rows.push({
+                style: rep.style,
+                kpno: rep.kpno,
+                combine_pro: rep.combine_pro,
+                color: rep.color,
+                panel: p.panel,
+                size: "Total",
+                order: num(data?.order?.total),
+                outgoing: num(p.outgoing?.total),
+                incoming: num(p.incoming?.total),
+                reject: num(p.reject?.total),
+                balance: num(p.balance?.total),
+            });
+        });
+    });
+
+    return rows;
+};
+
+const clearData = () => {
+    rawData.value = [];
+    sizes.value = [];
+    reportData.value = [];
+    orderInfo.value = { sizes: {}, total: 0 };
+    expanded.value = { kp: true };
 };
 
 const loadData = async () => {
@@ -383,38 +592,44 @@ const loadData = async () => {
 
 const loadFilter = async () => {
     await nextTick();
-
-    form.value.kpno = "";
-    all_kpno.value = [];
-
-    await loadDataKpno();
-
     await loadDataFilter();
 };
 
+const onChangeFactory = async () => {
+    form.value.kpno = "";
+    clearData();
+
+    await nextTick();
+    await loadDatakpno();
+};
+
 const loadDataFilter = async () => {
+    if (!form.value.factory || !form.value.kpno) {
+        clearData();
+        return;
+    }
+
     try {
         loading.show();
 
         const params = new URLSearchParams();
 
-        if (form.value.factory) {
-            params.append("factory", form.value.factory);
-        }
+        params.append("factory", form.value.factory);
+        params.append("kpno", form.value.kpno);
 
-        if (form.value.kpno) {
-            params.append("kpno", form.value.kpno);
-        }
-
-        const endpoint = `/api/v1/receiveartworkreport/receive-order/getdata?${params.toString()}`;
+        const endpoint = `/api/v1/artwork/artwork-output-report/getdata?${params.toString()}`;
 
         const { data } = await api.get(endpoint);
 
-        sizes.value = data?.sizes ?? [];
-        rawData.value = buildRows(data?.data ?? {}, sizes.value);
+        expanded.value = { kp: true };
+        sizes.value = data?.data?.sizes ?? [];
+        rawData.value = buildRows(data?.data);
+        reportData.value = data?.data?.report ?? [];
+        orderInfo.value = data?.data?.order ?? { sizes: {}, total: 0 };
 
     } catch (err) {
         console.error("Failed Load Data:", err);
+        clearData();
 
         if (err?.response?.status === 401) {
             router.push("/login");
@@ -427,22 +642,13 @@ const loadDataFilter = async () => {
 const loadDataFactory = async () => {
     try {
         loading.show();
-
-        const endpoint = `/api/v1/receiveartworkreport/receive-order/select-factory`;
+        const endpoint = `/api/v1/artwork/artwork-output-report/select-factory`;
         const { data } = await api.get(endpoint);
-
-        console.log("Factory API Response:", data);
-
-        factorys.value = (data?.data?.data ?? []).map((item) => ({
+        factorys.value = (data?.data ?? []).map((item) => ({
             value: item.idfactory,
             label: item.namafactory,
         }));
-
-        console.log("Factory Options:", factorys.value);
-
     } catch (err) {
-        console.error("Failed Load Factory:", err);
-
         if (err?.response?.status === 401) {
             router.push("/login");
         }
@@ -451,30 +657,21 @@ const loadDataFactory = async () => {
     }
 };
 
-const loadDataKpno = async () => {
+const loadDatakpno = async () => {
     all_kpno.value = [];
 
     if (!form.value.factory) return;
 
     try {
         loading.show();
-
-        const endpoint = `/api/v1/receiveartworkreport/receive-order/select-kp?factory=${form.value.factory}`;
-
+        const endpoint = `/api/v1/artwork/artwork-output-report/select-kp?factory=${form.value.factory}`;
         const { data } = await api.get(endpoint);
 
-        console.log("KPNO API Response:", data);
-
-        all_kpno.value = (data?.data?.data ?? []).map((item) => ({
+        all_kpno.value = (data?.data ?? []).map((item) => ({
             value: item.kpno,
             label: item.kpno,
         }));
-
-        console.log("KPNO Options:", all_kpno.value);
-
     } catch (err) {
-        console.error("Failed Load KPNO:", err);
-
         if (err?.response?.status === 401) {
             router.push("/login");
         }
@@ -483,9 +680,8 @@ const loadDataKpno = async () => {
     }
 };
 
-onMounted(async () => {
-    await loadDataFactory();
-    await loadData();
+onMounted(() => {
+    loadDataFactory();
 });
 
 onActivated(() => {
@@ -493,10 +689,10 @@ onActivated(() => {
 });
 
 const resetFilter = async () => {
-    form.value.factory = "";
     form.value.kpno = "";
-
+    form.value.factory = "";
     all_kpno.value = [];
+    clearData();
 
     await nextTick();
     await loadDataFilter();
