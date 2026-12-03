@@ -20,11 +20,9 @@
                 <!-- ============ MENU DESKTOP ============ -->
                 <div class="hidden lg:flex items-center gap-2">
                     <template v-for="menu in menuStore.rootMenus" :key="menu.id">
-                        <!-- Parent: dropdown muncul saat hover (atau klik) -->
-                        <div v-if="isParent(menu)" class="relative"
-                            @mouseenter="openMenu = menu.id"
-                            @mouseleave="openMenu = null; hoveredChild = null">
-                            <button type="button" @click="openMenu = menu.id"
+                        <!-- Parent: dropdown muncul saat diklik -->
+                        <div v-if="isParent(menu)" class="relative">
+                            <button type="button" @click="toggleMenu(menu.id)"
                                 class="px-2 py-2 xl:px-4 text-[#373737] hover:text-[#1FBCC3] font-medium cursor-pointer transition"
                                 :class="{ 'text-cyan-500': openMenu === menu.id }">
                                 {{ menu.alias }}
@@ -315,6 +313,11 @@ const sidebarOpen = ref(false);
 const openMenu = ref(null);     // menu level 1 yang terbuka
 const hoveredChild = ref(null); // desktop: child level 2 yang di-hover (flyout)
 const openChild = ref(null);    // mobile: child level 2 yang terbuka (accordion)
+
+// Reset flyout level 2 setiap kali menu level 1 dibuka/ditutup
+watch(openMenu, () => {
+    hoveredChild.value = null;
+});
 
 const toggleMenu = (id) => {
     openMenu.value = openMenu.value === id ? null : id;
