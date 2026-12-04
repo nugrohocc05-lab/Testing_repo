@@ -1,6 +1,6 @@
 <template>
     <div class="px-6">
-        <UiTitle align="center" title="Delivery Finish Goods"/>
+        <UiTitle align="center" title="Breakdown Artwork Report"/>
         <div class="mb-4 grid w-full grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-12">
             <div class="xl:col-span-2">
                 <UiMultiSelect
@@ -17,7 +17,7 @@
                     v-model="form.kpno"
                     :options="all_kpno"
                     label="KP"
-                    :placeholder="form.factory ? '-- Select KP --' : '-- Select Factory First --'"
+                    placeholder='-- Select KP --'
                     :disabled="!form.factory"
                     class="w-full"
                     @update:model-value="loadFilter"
@@ -64,74 +64,8 @@
             </div>
         </div>
 
-        <div v-if="!reportData.length" class="mb-10 rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
-            {{ form.factory && form.kpno ? 'No Data' : 'Select Factory and KP first' }}
-        </div>
-
-        <template v-else>
-            <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-                <table class="w-full text-sm">
-                    <thead>
-                        <!-- Baris 1 header: Qty + ukuran + Total -->
-                        <tr class="text-left">
-                            <th colspan="6" class="px-3 pt-2"></th>
-                            <th class="px-3 pt-2 font-bold">Qty</th>
-                            <th v-for="sz in sizes" :key="sz" class="px-3 pt-2 font-bold">{{ sz }}</th>
-                            <th class="px-3 pt-2 font-bold">Total</th>
-                        </tr>
-                        <!-- Baris 2 header: judul kolom + nilai Order -->
-                        <tr class="border-b-2 border-gray-200 text-left">
-                            <th class="w-12 px-3 py-2 font-bold">No</th>
-                            <th class="px-3 py-2 font-bold">Style</th>
-                            <th class="px-3 py-2 font-bold">KP</th>
-                            <th class="px-3 py-2 font-bold">PRO</th>
-                            <th class="px-3 py-2 font-bold">Color</th>
-                            <th class="px-3 py-2 font-bold">Panel</th>
-                            <th class="px-3 py-2 font-bold">Order</th>
-                            <th v-for="sz in sizes" :key="sz" class="px-3 py-2 font-bold">{{ num(orderInfo.sizes?.[sz]) }}</th>
-                            <th class="px-3 py-2 font-bold">{{ num(orderInfo.total) }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr
-                            v-for="(r, i) in bodyRows"
-                            :key="i"
-                            class="border-b border-gray-100"
-                            :class="r.firstPanel && i !== 0 ? 'border-t border-gray-200' : ''"
-                        >
-                            <td class="px-3 py-2">{{ r.firstPanel ? r.no : '' }}</td>
-                            <td class="px-3 py-2">{{ r.firstPro ? r.style : '' }}</td>
-                            <td class="px-3 py-2">{{ r.firstPro ? r.kpno : '' }}</td>
-                            <td class="px-3 py-2">{{ r.firstPro ? r.combine_pro : '' }}</td>
-                            <td class="px-3 py-2">{{ r.firstPro ? r.color : '' }}</td>
-                            <td class="px-3 py-2">{{ r.firstPanel ? r.panel : '' }}</td>
-                            <td class="px-3 py-2">{{ r.type_row }}</td>
-                            <td v-for="sz in sizes" :key="sz" class="px-3 py-2">{{ r[`size_${sz}`] }}</td>
-                            <td class="px-3 py-2">{{ r.total }}</td>
-                        </tr>
-                        <tr v-if="summaryRow" class="font-bold">
-                            <td colspan="6" class="px-3 py-2"></td>
-                            <td class="px-3 py-2">Summary</td>
-                            <td v-for="sz in sizes" :key="sz" class="px-3 py-2">{{ summaryRow[`size_${sz}`] }}</td>
-                            <td class="px-3 py-2"></td>
-                        </tr>
-                        <tr v-if="!bodyRows.length">
-                            <td :colspan="8 + sizes.length" class="px-3 py-6 text-center text-gray-400">Data tidak ditemukan</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <p class="mb-10 mt-2 text-sm text-gray-600">
-                Showing {{ bodyRows.length ? 1 : 0 }} to {{ bodyRows.length }} of {{ bodyRows.length }} entries
-            </p>
-        </template>
-
-        <!-- grid tersembunyi, hanya sebagai sumber data export PDF / Excel -->
-        <div class="hidden">
-            <UiAgGrid :rowData="displayRows" :columnDefs="columnDefs" :defaultColDef="defaultColDef"
-                @grid-ready="onGridReady"></UiAgGrid>
-        </div>
+        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="my-zebra-grid"
+            :quickFilterText="searchKeyword" @grid-ready="onGridReady" :pagination-page-size="100"></UiAgGrid>
     </div>
 
     <UiModal v-model="showModal" :title="`Reject This Order?`" size="md">
@@ -154,7 +88,6 @@
 
 <script setup>
 import { getCurrentDateTime } from '@/utils/date';
-import { encrypt } from "@/utils/crypto";
 
 import { ref, onMounted, computed, defineComponent, h, nextTick, onActivated } from "vue";
 import { useRouter } from "vue-router";
@@ -180,7 +113,7 @@ defineOptions({name: 'SampleRefMaterial'});
 
 const loading = useLoadingStore();
 const router = useRouter();
-const dataSelected = ref([]);
+const rawData = ref([]);
 const isNewData = ref(false)
 const showModal = ref(false)
 const searchKeyword = ref('')
@@ -188,9 +121,7 @@ const originalForm = ref(null)
 const gridApi = ref(null);
 const factorys = ref([]);
 const all_kpno = ref([]);
-const factory = ref('');
 const sizes = ref([]);
-const reportData = ref([]);
 const orderInfo = ref({ sizes: {}, total: 0 });
 
 const defaultColDef = {
@@ -222,21 +153,21 @@ const onGridReady = (params) => {
     gridApi.value = params.api;
 };
 
+// Kolom export (judul = label ukuran, bukan nilai Order di header)
 const getExportColumns = () => {
-    return columnDefs.value
-        .flatMap((col) => col.children ?? [col])
-        .filter((col) => {
-            return (
-                col.field &&
-                col.headerName &&
-                col.field !== "no" ||
-                col.field === "no"
-            );
-        })
-        .map((col) => ({
-            header: col.headerName,
-            field: col.field,
-        }));
+    return [
+        { header: "Style", field: "style" },
+        { header: "KP", field: "kpno" },
+        { header: "PRO", field: "combine_pro" },
+        { header: "Color", field: "color" },
+        { header: "Panel", field: "panel" },
+        { header: "Qty", field: "type_row" },
+        ...sizes.value.map((sz) => ({
+            header: String(sz),
+            field: `size_${sz}`,
+        })),
+        { header: "Total", field: "total" },
+    ];
 };
 
 const onBtnExport = () => {
@@ -279,103 +210,143 @@ const onBtnExportPdf = () => {
     });
 };
 
-const ActionRenderer = defineComponent({
-    props: {
-        params: {
-            type: Object,
-            required: true,
-        },
-    },
-
-    setup(props) {
-        const detailData = () => {
-            dataSelected.value = props.params.data;
-
-            const { idorder, idpo } = dataSelected.value;
-
-            router.push({
-                name: "delivery-finish-goods-detail",
-                params: {
-                    idorder: encodeURIComponent(encrypt(idorder)),
-                    idpo: encodeURIComponent(encrypt(idpo)),
-                },
-            });
-        };
-
-        return () => {
-            const { sent, total_inspection } = props.params.data;
-
-            if (Number(sent) === Number(total_inspection)) {
-                return null;
-            }
-
-            return h("div", { class: "flex h-full px-3 gap-2" }, [
-                h(
-                    "button",
-                    {
-                        type: "button",
-                        title: "Detail",
-                        class: "cursor-pointer text-sky-500 transition hover:text-sky-700",
-                        onClick: detailData,
-                    },
-                    [
-                        h(TruckIcon, {
-                            class: "h-5 w-5",
-                        }),
-                    ],
-                ),
-            ]);
-        };
-    },
-});
-
 const num = (v) => Number(v ?? 0);
 
-// ---------- Data yang tampil (ikut pencarian) ----------
-const filteredReport = computed(() => {
-    const keyword = searchKeyword.value.trim().toLowerCase();
+const showPro = (p) => (p.data?.firstPro ? p.value : "");
+const showPanel = (p) => (p.data?.firstPanel ? p.value : "");
 
-    if (!keyword) return reportData.value;
+const boldRow = (p) =>
+    p.data?.kind === "summary" ? "font-bold" : "";
 
-    const has = (v) => String(v ?? "").toLowerCase().includes(keyword);
-
-    return reportData.value
-        .map((rep) => {
-            if ([rep.style, rep.kpno, rep.combine_pro, rep.color].some(has)) return rep;
-
-            return { ...rep, panels: (rep.panels ?? []).filter((p) => has(p.panel)) };
-        })
-        .filter((rep) => (rep.panels ?? []).length);
-});
+// Header dua baris (kolom group):
+//   baris 1 = Qty / label ukuran / Total
+//   baris 2 = judul kolom / Order / nilai Order per ukuran / total Order
+const columnDefs = computed(() => [
+    {
+        headerName: "",
+        headerClass: "font-bold",
+        children: [
+            {
+                field: "style",
+                headerName: "Style",
+                minWidth: 110,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                valueFormatter: showPro,
+            },
+        ],
+    },
+    {
+        headerName: "",
+        children: [
+            {
+                field: "kpno",
+                headerName: "KP",
+                minWidth: 110,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                valueFormatter: showPro,
+            },
+        ],
+    },
+    {
+        headerName: "",
+        children: [
+            {
+                field: "combine_pro",
+                headerName: "PRO",
+                minWidth: 130,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                valueFormatter: showPro,
+            },
+        ],
+    },
+    {
+        headerName: "",
+        children: [
+            {
+                field: "color",
+                headerName: "Color",
+                minWidth: 90,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                valueFormatter: showPro,
+            },
+        ],
+    },
+    {
+        headerName: "",
+        children: [
+            {
+                field: "panel",
+                headerName: "Panel",
+                minWidth: 160,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                valueFormatter: showPanel,
+            },
+        ],
+    },
+    {
+        headerName: "Qty",
+        children: [
+            {
+                field: "type_row",
+                headerName: "Order",
+                minWidth: 100,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                cellClass: boldRow,
+            },
+        ],
+    },
+    ...sizes.value.map((sz) => ({
+        headerName: String(sz),
+        children: [
+            {
+                field: `size_${sz}`,
+                headerName: String(num(orderInfo.value.sizes?.[sz])),
+                minWidth: 70,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                cellClass: boldRow,
+            },
+        ],
+    })),
+    {
+        headerName: "Total",
+        children: [
+            {
+                field: "total",
+                headerName: String(num(orderInfo.value.total)),
+                minWidth: 80,
+                filter: false,
+                sortable: false,
+                flex: 1,
+                cellClass: boldRow,
+            },
+        ],
+    },
+]);
 
 const buildRows = (data) => {
     const rows = [];
     const sizeList = data?.sizes ?? [];
-    const report = data?.report ?? [];
     const summary = {};
-    let no = 1;
-
-    if (!report.length) return rows;
 
     sizeList.forEach((sz) => (summary[sz] = 0));
 
-    // Baris Order (untuk export; di tampilan Order ada di header)
-    const orderRow = {
-        kind: "order",
-        no: "",
-        type_row: "Order",
-        total: num(data?.order?.total),
-    };
-    sizeList.forEach((sz) => {
-        orderRow[`size_${sz}`] = num(data?.order?.sizes?.[sz]);
-    });
-    rows.push(orderRow);
-
     // Baris per PRO > Panel > (Outgoing, Incoming, Reject, Balance)
-    report.forEach((rep) => {
+    (data?.report ?? []).forEach((rep) => {
         (rep.panels ?? []).forEach((p, pIndex) => {
-            const panelNo = no++;
-
             ["outgoing", "incoming", "reject", "balance"].forEach((type, tIndex) => {
                 const block = p[type] ?? {};
 
@@ -383,7 +354,6 @@ const buildRows = (data) => {
                     kind: "data",
                     firstPro: pIndex === 0 && tIndex === 0,
                     firstPanel: tIndex === 0,
-                    no: tIndex === 0 ? panelNo : "",
                     style: rep.style,
                     kpno: rep.kpno,
                     combine_pro: rep.combine_pro,
@@ -396,7 +366,6 @@ const buildRows = (data) => {
                 sizeList.forEach((sz) => {
                     const val = num(block.sizes?.[sz]);
                     row[`size_${sz}`] = val;
-                    // Summary = jumlah Incoming per ukuran
                     if (type === "incoming") summary[sz] += val;
                 });
 
@@ -405,48 +374,23 @@ const buildRows = (data) => {
         });
     });
 
-    // Baris Summary (paling bawah)
-    const summaryRowData = { kind: "summary", no: "", type_row: "Summary", total: "" };
-    sizeList.forEach((sz) => {
-        summaryRowData[`size_${sz}`] = summary[sz];
-    });
-    rows.push(summaryRowData);
+    if ((data?.report ?? []).length) {
+        const row = {
+            kind: "summary",
+            type_row: "Summary",
+        };
+        sizeList.forEach((sz) => {
+            row[`size_${sz}`] = summary[sz];
+        });
+        rows.push(row);
+    }
 
     return rows;
 };
 
-const displayRows = computed(() =>
-    buildRows({
-        sizes: sizes.value,
-        order: orderInfo.value,
-        report: filteredReport.value,
-    })
-);
-
-const bodyRows = computed(() => displayRows.value.filter((r) => r.kind === "data"));
-const summaryRow = computed(() => displayRows.value.find((r) => r.kind === "summary"));
-
-// ---------- Kolom untuk export PDF / Excel ----------
-const columnDefs = computed(() => [
-    { field: "no", headerName: "No", filter: false, sortable: false },
-    { field: "style", headerName: "Style", filter: false, sortable: false },
-    { field: "kpno", headerName: "KP", filter: false, sortable: false },
-    { field: "combine_pro", headerName: "PRO", filter: false, sortable: false },
-    { field: "color", headerName: "Color", filter: false, sortable: false },
-    { field: "panel", headerName: "Panel", filter: false, sortable: false },
-    { field: "type_row", headerName: "Qty", filter: false, sortable: false },
-    ...sizes.value.map((sz) => ({
-        field: `size_${sz}`,
-        headerName: String(sz),
-        filter: false,
-        sortable: false,
-    })),
-    { field: "total", headerName: "Total", filter: false, sortable: false },
-]);
-
 const clearData = () => {
+    rawData.value = [];
     sizes.value = [];
-    reportData.value = [];
     orderInfo.value = { sizes: {}, total: 0 };
 };
 
@@ -486,8 +430,8 @@ const loadDataFilter = async () => {
         const { data } = await api.get(endpoint);
 
         sizes.value = data?.data?.sizes ?? [];
-        reportData.value = data?.data?.report ?? [];
         orderInfo.value = data?.data?.order ?? { sizes: {}, total: 0 };
+        rawData.value = buildRows(data?.data);
 
     } catch (err) {
         console.error("Failed Load Data:", err);
@@ -551,13 +495,22 @@ onActivated(() => {
 });
 
 const resetFilter = async () => {
-    form.value.kpno = "";
-    form.value.factory = "";
-    all_kpno.value = [];
-    clearData();
+    loading.show();
 
-    await nextTick();
-    await loadDataFilter();
+    try {
+        form.value.kpno = "";
+        form.value.factory = "";
+
+        all_kpno.value = [];
+        clearData();
+
+        await nextTick();
+
+        await new Promise(resolve => setTimeout(resolve, 100));
+
+    } finally {
+        loading.hide();
+    }
 };
 
 </script>
