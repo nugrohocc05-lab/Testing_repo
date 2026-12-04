@@ -64,12 +64,74 @@
             </div>
         </div>
 
-        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="my-zebra-grid"
-            :quickFilterText="searchKeyword" @grid-ready="onGridReady"></UiAgGrid>
+        <div v-if="!reportData.length" class="mb-10 rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
+            {{ form.factory && form.kpno ? 'No Data' : 'Select Factory and KP first' }}
+        </div>
 
-        <p class="mb-10 mt-2 text-sm text-gray-600">
-            Showing {{ dataRowsCount ? 1 : 0 }} to {{ dataRowsCount }} of {{ dataRowsCount }} entries
-        </p>
+        <template v-else>
+            <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+                <table class="w-full text-sm">
+                    <thead>
+                        <!-- Baris 1 header: Qty + ukuran + Total -->
+                        <tr class="text-left">
+                            <th colspan="6" class="px-3 pt-2"></th>
+                            <th class="px-3 pt-2 font-bold">Qty</th>
+                            <th v-for="sz in sizes" :key="sz" class="px-3 pt-2 font-bold">{{ sz }}</th>
+                            <th class="px-3 pt-2 font-bold">Total</th>
+                        </tr>
+                        <!-- Baris 2 header: judul kolom + nilai Order -->
+                        <tr class="border-b-2 border-gray-200 text-left">
+                            <th class="w-12 px-3 py-2 font-bold">No</th>
+                            <th class="px-3 py-2 font-bold">Style</th>
+                            <th class="px-3 py-2 font-bold">KP</th>
+                            <th class="px-3 py-2 font-bold">PRO</th>
+                            <th class="px-3 py-2 font-bold">Color</th>
+                            <th class="px-3 py-2 font-bold">Panel</th>
+                            <th class="px-3 py-2 font-bold">Order</th>
+                            <th v-for="sz in sizes" :key="sz" class="px-3 py-2 font-bold">{{ num(orderInfo.sizes?.[sz]) }}</th>
+                            <th class="px-3 py-2 font-bold">{{ num(orderInfo.total) }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr
+                            v-for="(r, i) in bodyRows"
+                            :key="i"
+                            class="border-b border-gray-100"
+                            :class="r.firstPanel && i !== 0 ? 'border-t border-gray-200' : ''"
+                        >
+                            <td class="px-3 py-2">{{ r.firstPanel ? r.no : '' }}</td>
+                            <td class="px-3 py-2">{{ r.firstPro ? r.style : '' }}</td>
+                            <td class="px-3 py-2">{{ r.firstPro ? r.kpno : '' }}</td>
+                            <td class="px-3 py-2">{{ r.firstPro ? r.combine_pro : '' }}</td>
+                            <td class="px-3 py-2">{{ r.firstPro ? r.color : '' }}</td>
+                            <td class="px-3 py-2">{{ r.firstPanel ? r.panel : '' }}</td>
+                            <td class="px-3 py-2">{{ r.type_row }}</td>
+                            <td v-for="sz in sizes" :key="sz" class="px-3 py-2">{{ r[`size_${sz}`] }}</td>
+                            <td class="px-3 py-2">{{ r.total }}</td>
+                        </tr>
+                        <tr v-if="summaryRow" class="font-bold">
+                            <td colspan="6" class="px-3 py-2"></td>
+                            <td class="px-3 py-2">Summary</td>
+                            <td v-for="sz in sizes" :key="sz" class="px-3 py-2">{{ summaryRow[`size_${sz}`] }}</td>
+                            <td class="px-3 py-2"></td>
+                        </tr>
+                        <tr v-if="!bodyRows.length">
+                            <td :colspan="8 + sizes.length" class="px-3 py-6 text-center text-gray-400">Data tidak ditemukan</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="mb-10 mt-2 text-sm text-gray-600">
+                Showing {{ bodyRows.length ? 1 : 0 }} to {{ bodyRows.length }} of {{ bodyRows.length }} entries
+            </p>
+        </template>
+
+        <!-- grid tersembunyi, hanya sebagai sumber data export PDF / Excel -->
+        <div class="hidden">
+            <UiAgGrid :rowData="displayRows" :columnDefs="columnDefs" :defaultColDef="defaultColDef"
+                @grid-ready="onGridReady"></UiAgGrid>
+        </div>
     </div>
 
     <UiModal v-model="showModal" :title="`Reject This Order?`" size="md">
@@ -118,7 +180,6 @@ defineOptions({name: 'SampleRefMaterial'});
 
 const loading = useLoadingStore();
 const router = useRouter();
-const rawData = ref([]);
 const dataSelected = ref([]);
 const isNewData = ref(false)
 const showModal = ref(false)
@@ -129,6 +190,8 @@ const factorys = ref([]);
 const all_kpno = ref([]);
 const factory = ref('');
 const sizes = ref([]);
+const reportData = ref([]);
+const orderInfo = ref({ sizes: {}, total: 0 });
 
 const defaultColDef = {
   sortable: true,
@@ -268,114 +331,51 @@ const ActionRenderer = defineComponent({
 
 const num = (v) => Number(v ?? 0);
 
-const dataRowsCount = computed(() => rawData.value.filter((r) => r.kind === "data").length);
+// ---------- Data yang tampil (ikut pencarian) ----------
+const filteredReport = computed(() => {
+    const keyword = searchKeyword.value.trim().toLowerCase();
 
-// Info Style / KP / PRO / Color hanya tampil di baris pertama tiap PRO
-const showPro = (p) => (p.data?.firstPro ? p.value : "");
-// Panel hanya tampil di baris pertama tiap panel
-const showPanel = (p) => (p.data?.firstPanel ? p.value : "");
+    if (!keyword) return reportData.value;
 
-const boldRow = (p) =>
-    p.data?.kind === "order" || p.data?.kind === "summary" ? "font-bold" : "";
+    const has = (v) => String(v ?? "").toLowerCase().includes(keyword);
 
-const columnDefs = computed(() => [
-    {
-        field: "style",
-        headerName: "Style",
-        minWidth: 110,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showPro,
-    },
-    {
-        field: "kpno",
-        headerName: "KP",
-        minWidth: 110,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showPro,
-    },
-    {
-        field: "combine_pro",
-        headerName: "PRO",
-        minWidth: 130,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showPro,
-    },
-    {
-        field: "color",
-        headerName: "Color",
-        minWidth: 90,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showPro,
-    },
-    {
-        field: "panel",
-        headerName: "Panel",
-        minWidth: 160,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        valueFormatter: showPanel,
-    },
-    {
-        field: "type_row",
-        headerName: "Qty",
-        minWidth: 100,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: boldRow,
-    },
-    ...sizes.value.map((sz) => ({
-        field: `size_${sz}`,
-        headerName: String(sz),
-        minWidth: 70,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: boldRow,
-    })),
-    {
-        field: "total",
-        headerName: "Total",
-        minWidth: 80,
-        filter: false,
-        sortable: false,
-        flex: 1,
-        cellClass: boldRow,
-    },
-]);
+    return reportData.value
+        .map((rep) => {
+            if ([rep.style, rep.kpno, rep.combine_pro, rep.color].some(has)) return rep;
+
+            return { ...rep, panels: (rep.panels ?? []).filter((p) => has(p.panel)) };
+        })
+        .filter((rep) => (rep.panels ?? []).length);
+});
 
 const buildRows = (data) => {
     const rows = [];
     const sizeList = data?.sizes ?? [];
+    const report = data?.report ?? [];
     const summary = {};
+    let no = 1;
+
+    if (!report.length) return rows;
 
     sizeList.forEach((sz) => (summary[sz] = 0));
 
-    // Baris Order (paling atas)
-    if (data?.order) {
-        const row = {
-            kind: "order",
-            type_row: "Order",
-            total: num(data.order.total),
-        };
-        sizeList.forEach((sz) => {
-            row[`size_${sz}`] = num(data.order.sizes?.[sz]);
-        });
-        rows.push(row);
-    }
+    // Baris Order (untuk export; di tampilan Order ada di header)
+    const orderRow = {
+        kind: "order",
+        no: "",
+        type_row: "Order",
+        total: num(data?.order?.total),
+    };
+    sizeList.forEach((sz) => {
+        orderRow[`size_${sz}`] = num(data?.order?.sizes?.[sz]);
+    });
+    rows.push(orderRow);
 
     // Baris per PRO > Panel > (Outgoing, Incoming, Reject, Balance)
-    (data?.report ?? []).forEach((rep) => {
+    report.forEach((rep) => {
         (rep.panels ?? []).forEach((p, pIndex) => {
+            const panelNo = no++;
+
             ["outgoing", "incoming", "reject", "balance"].forEach((type, tIndex) => {
                 const block = p[type] ?? {};
 
@@ -383,6 +383,7 @@ const buildRows = (data) => {
                     kind: "data",
                     firstPro: pIndex === 0 && tIndex === 0,
                     firstPanel: tIndex === 0,
+                    no: tIndex === 0 ? panelNo : "",
                     style: rep.style,
                     kpno: rep.kpno,
                     combine_pro: rep.combine_pro,
@@ -405,24 +406,48 @@ const buildRows = (data) => {
     });
 
     // Baris Summary (paling bawah)
-    if ((data?.report ?? []).length) {
-        const row = {
-            kind: "summary",
-            type_row: "Summary",
-            total: "",
-        };
-        sizeList.forEach((sz) => {
-            row[`size_${sz}`] = summary[sz];
-        });
-        rows.push(row);
-    }
+    const summaryRowData = { kind: "summary", no: "", type_row: "Summary", total: "" };
+    sizeList.forEach((sz) => {
+        summaryRowData[`size_${sz}`] = summary[sz];
+    });
+    rows.push(summaryRowData);
 
     return rows;
 };
 
+const displayRows = computed(() =>
+    buildRows({
+        sizes: sizes.value,
+        order: orderInfo.value,
+        report: filteredReport.value,
+    })
+);
+
+const bodyRows = computed(() => displayRows.value.filter((r) => r.kind === "data"));
+const summaryRow = computed(() => displayRows.value.find((r) => r.kind === "summary"));
+
+// ---------- Kolom untuk export PDF / Excel ----------
+const columnDefs = computed(() => [
+    { field: "no", headerName: "No", filter: false, sortable: false },
+    { field: "style", headerName: "Style", filter: false, sortable: false },
+    { field: "kpno", headerName: "KP", filter: false, sortable: false },
+    { field: "combine_pro", headerName: "PRO", filter: false, sortable: false },
+    { field: "color", headerName: "Color", filter: false, sortable: false },
+    { field: "panel", headerName: "Panel", filter: false, sortable: false },
+    { field: "type_row", headerName: "Qty", filter: false, sortable: false },
+    ...sizes.value.map((sz) => ({
+        field: `size_${sz}`,
+        headerName: String(sz),
+        filter: false,
+        sortable: false,
+    })),
+    { field: "total", headerName: "Total", filter: false, sortable: false },
+]);
+
 const clearData = () => {
-    rawData.value = [];
     sizes.value = [];
+    reportData.value = [];
+    orderInfo.value = { sizes: {}, total: 0 };
 };
 
 const loadData = async () => {
@@ -461,7 +486,8 @@ const loadDataFilter = async () => {
         const { data } = await api.get(endpoint);
 
         sizes.value = data?.data?.sizes ?? [];
-        rawData.value = buildRows(data?.data);
+        reportData.value = data?.data?.report ?? [];
+        orderInfo.value = data?.data?.order ?? { sizes: {}, total: 0 };
 
     } catch (err) {
         console.error("Failed Load Data:", err);
