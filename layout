@@ -25,7 +25,7 @@
             </div>
 
 
-            <div class="flex w-full gap-2 xl:col-span-3 items-end">
+            <div class="flex w-full gap-3 xl:col-span-3 items-end">
                 <UiButton
                     variant="warning"
                     class="w-full sm:w-auto"
@@ -33,6 +33,11 @@
                 >
                     Reset
                 </UiButton>
+
+                <label class="flex shrink-0 cursor-pointer items-center gap-2 pb-2 text-sm text-gray-700">
+                    <input v-model="onlyBalance" type="checkbox" class="h-4 w-4 rounded border-gray-300" />
+                    Balance ≠ 0
+                </label>
             </div>
             
             <div class="flex w-full items-end justify-end gap-2 xl:col-span-4 xl:col-start-9">
@@ -64,8 +69,116 @@
             </div>
         </div>
 
-        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="my-zebra-grid"
-            :quickFilterText="searchKeyword" @grid-ready="onGridReady" :pagination-page-size="100"></UiAgGrid>
+        <div v-if="!reportData.length" class="mb-10 rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
+            {{ form.factory && form.kpno ? 'No Data' : 'Select Factory and KP first' }}
+        </div>
+
+        <template v-else>
+            <div class="max-h-[70vh] overflow-auto rounded-lg border border-gray-200 bg-white">
+                <table class="w-full border-separate border-spacing-0 text-sm">
+                    <thead>
+                        <!-- Baris 1 header: Qty + ukuran + Total -->
+                        <tr class="h-8">
+                            <th class="sticky top-0 z-30 bg-gray-50 px-3 text-left" :style="{ left: 0, minWidth: '12rem', width: '12rem' }"></th>
+                            <th class="sticky top-0 z-30 bg-gray-50 px-3 text-left font-bold" :style="{ left: '12rem', minWidth: '7rem' }">Qty</th>
+                            <th v-for="sz in sizes" :key="sz" class="sticky top-0 z-20 bg-gray-50 px-3 text-right font-bold">{{ sz }}</th>
+                            <th class="sticky top-0 z-20 bg-gray-50 px-3 text-right font-bold">Total</th>
+                        </tr>
+                        <!-- Baris 2 header: Panel + Order -->
+                        <tr>
+                            <th class="sticky z-30 border-b-2 border-gray-300 bg-gray-50 px-3 py-2 text-left font-bold" :style="{ top: '2rem', left: 0 }">Panel</th>
+                            <th class="sticky z-30 border-b-2 border-gray-300 bg-gray-50 px-3 py-2 text-left font-bold" :style="{ top: '2rem', left: '12rem' }">Order</th>
+                            <th v-for="sz in sizes" :key="sz" class="sticky z-20 border-b-2 border-gray-300 bg-gray-50 px-3 py-2 text-right font-bold tabular-nums" :style="{ top: '2rem' }">{{ num(orderInfo.sizes?.[sz]) }}</th>
+                            <th class="sticky z-20 border-b-2 border-gray-300 bg-gray-50 px-3 py-2 text-right font-bold tabular-nums" :style="{ top: '2rem' }">{{ num(orderInfo.total) }}</th>
+                        </tr>
+                    </thead>
+
+                    <tbody v-for="g in pagedGroups" :key="g.key">
+                        <!-- Baris pembuka per PRO / Color -->
+                        <tr>
+                            <td :colspan="3 + sizes.length" class="border-t-4 border-gray-200 bg-sky-50 px-3 py-2 font-semibold text-sky-800">
+                                <span class="mr-4"><span class="font-normal text-sky-600">Style</span> {{ g.style }}</span>
+                                <span class="mr-4"><span class="font-normal text-sky-600">KP</span> {{ g.kpno }}</span>
+                                <span class="mr-4"><span class="font-normal text-sky-600">PRO</span> {{ g.combine_pro }}</span>
+                                <span><span class="font-normal text-sky-600">Color</span> {{ g.color }}</span>
+                            </td>
+                        </tr>
+
+                        <template v-for="p in g.panels" :key="p.panel">
+                            <tr v-for="(ln, i) in panelLines(p)" :key="p.panel + ln.type">
+                                <td
+                                    v-if="i === 0"
+                                    rowspan="4"
+                                    class="sticky z-10 border-b-2 border-r border-gray-300 bg-white px-3 py-2 align-top font-medium text-gray-800"
+                                    :style="{ left: 0, minWidth: '12rem', width: '12rem' }"
+                                >
+                                    {{ p.panel }}
+                                </td>
+                                <td
+                                    class="sticky z-10 bg-white px-3 py-1.5 text-gray-600"
+                                    :class="i === 3 ? 'border-b-2 border-gray-300' : 'border-b border-gray-100'"
+                                    :style="{ left: '12rem' }"
+                                >
+                                    {{ ln.label }}
+                                </td>
+                                <td
+                                    v-for="(val, idx) in ln.values"
+                                    :key="sizes[idx]"
+                                    class="px-3 py-1.5 text-right tabular-nums"
+                                    :class="[numClass(ln.type, val), i === 3 ? 'border-b-2 border-gray-300' : 'border-b border-gray-100']"
+                                >
+                                    {{ val }}
+                                </td>
+                                <td
+                                    class="bg-gray-50 px-3 py-1.5 text-right font-semibold tabular-nums"
+                                    :class="[numClass(ln.type, ln.total), i === 3 ? 'border-b-2 border-gray-300' : 'border-b border-gray-100']"
+                                >
+                                    {{ ln.total }}
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+
+                    <tbody v-if="pagedGroups.length">
+                        <tr class="font-bold">
+                            <td colspan="2" class="sticky z-10 border-t-4 border-gray-200 bg-gray-100 px-3 py-2" :style="{ left: 0 }">
+                                Summary (Incoming)
+                            </td>
+                            <td v-for="sz in sizes" :key="sz" class="border-t-4 border-gray-200 bg-gray-100 px-3 py-2 text-right tabular-nums">
+                                {{ summaryRow[sz] }}
+                            </td>
+                            <td class="border-t-4 border-gray-200 bg-gray-100 px-3 py-2"></td>
+                        </tr>
+                    </tbody>
+
+                    <tbody v-if="!pagedGroups.length">
+                        <tr>
+                            <td :colspan="3 + sizes.length" class="px-3 py-8 text-center text-gray-400">Data tidak ditemukan</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Paginasi per panel -->
+            <div class="mb-10 mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
+                <p>
+                    Showing {{ filteredItems.length ? (page - 1) * pageSize + 1 : 0 }}
+                    to {{ Math.min(page * pageSize, filteredItems.length) }}
+                    of {{ filteredItems.length }} panels
+                </p>
+                <div class="flex items-center gap-2">
+                    <UiButton variant="secondary" :disabled="page <= 1" @click="page--">Prev</UiButton>
+                    <span>{{ page }} / {{ totalPages }}</span>
+                    <UiButton variant="secondary" :disabled="page >= totalPages" @click="page++">Next</UiButton>
+                </div>
+            </div>
+        </template>
+
+        <!-- grid tersembunyi, hanya sebagai sumber data export PDF / Excel -->
+        <div class="hidden">
+            <UiAgGrid :rowData="exportRows" :columnDefs="columnDefs" :defaultColDef="defaultColDef"
+                @grid-ready="onGridReady"></UiAgGrid>
+        </div>
     </div>
 
     <UiModal v-model="showModal" :title="`Reject This Order?`" size="md">
@@ -89,7 +202,7 @@
 <script setup>
 import { getCurrentDateTime } from '@/utils/date';
 
-import { ref, onMounted, computed, defineComponent, h, nextTick, onActivated } from "vue";
+import { ref, onMounted, computed, defineComponent, h, nextTick, onActivated, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useLoadingStore } from "@/stores/loading";
 import { MagnifyingGlassIcon, TruckIcon } from "@heroicons/vue/24/outline";
@@ -113,7 +226,7 @@ defineOptions({name: 'SampleRefMaterial'});
 
 const loading = useLoadingStore();
 const router = useRouter();
-const rawData = ref([]);
+const reportData = ref([]);
 const isNewData = ref(false)
 const showModal = ref(false)
 const searchKeyword = ref('')
@@ -123,6 +236,9 @@ const factorys = ref([]);
 const all_kpno = ref([]);
 const sizes = ref([]);
 const orderInfo = ref({ sizes: {}, total: 0 });
+const onlyBalance = ref(false);
+const page = ref(1);
+const pageSize = 20;
 
 const defaultColDef = {
   sortable: true,
@@ -153,21 +269,184 @@ const onGridReady = (params) => {
     gridApi.value = params.api;
 };
 
-// Kolom export (judul = label ukuran, bukan nilai Order di header)
+const num = (v) => Number(v ?? 0);
+
+// ---------- Filter (pencarian + Balance ≠ 0) ----------
+const hasBalance = (p) =>
+    num(p.balance?.total) !== 0 ||
+    sizes.value.some((sz) => num(p.balance?.sizes?.[sz]) !== 0);
+
+const filteredItems = computed(() => {
+    const keyword = searchKeyword.value.trim().toLowerCase();
+    const has = (v) => String(v ?? "").toLowerCase().includes(keyword);
+    const items = [];
+
+    reportData.value.forEach((rep) => {
+        const headerMatch = [rep.style, rep.kpno, rep.combine_pro, rep.color].some(has);
+
+        (rep.panels ?? []).forEach((p) => {
+            if (keyword && !headerMatch && !has(p.panel)) return;
+            if (onlyBalance.value && !hasBalance(p)) return;
+            items.push({ rep, p });
+        });
+    });
+
+    return items;
+});
+
+// Kelompokkan kembali panel per PRO / Color
+const groupItems = (items) => {
+    const map = new Map();
+
+    items.forEach(({ rep, p }) => {
+        const key = `${rep.combine_pro}-${rep.color}`;
+
+        if (!map.has(key)) {
+            map.set(key, {
+                key,
+                style: rep.style,
+                kpno: rep.kpno,
+                combine_pro: rep.combine_pro,
+                color: rep.color,
+                panels: [],
+            });
+        }
+
+        map.get(key).panels.push(p);
+    });
+
+    return [...map.values()];
+};
+
+// ---------- Paginasi per panel ----------
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize)));
+
+const pagedGroups = computed(() =>
+    groupItems(filteredItems.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+);
+
+watch([searchKeyword, onlyBalance, reportData], () => {
+    page.value = 1;
+});
+
+// ---------- Tampilan ----------
+const panelLines = (p) =>
+    [
+        ["outgoing", "Outgoing"],
+        ["incoming", "Incoming"],
+        ["reject", "Reject"],
+        ["balance", "Balance"],
+    ].map(([type, label]) => ({
+        type,
+        label,
+        values: sizes.value.map((sz) => num(p[type]?.sizes?.[sz])),
+        total: num(p[type]?.total),
+    }));
+
+// Warna bermakna: Balance negatif merah, Reject > 0 kuning, angka 0 pudar
+const numClass = (type, val) => {
+    if (type === "balance" && val < 0) return "text-red-600 font-semibold";
+    if (type === "reject" && val > 0) return "text-amber-600 font-semibold";
+    if (val === 0) return "text-gray-300";
+    return "text-gray-800";
+};
+
+// Summary = jumlah Incoming per ukuran (dari data yang tampil/terfilter)
+const summaryRow = computed(() => {
+    const summary = {};
+
+    sizes.value.forEach((sz) => (summary[sz] = 0));
+
+    filteredItems.value.forEach(({ p }) => {
+        sizes.value.forEach((sz) => {
+            summary[sz] += num(p.incoming?.sizes?.[sz]);
+        });
+    });
+
+    return summary;
+});
+
+// ---------- Data export (semua data terfilter, bukan hanya halaman aktif) ----------
+const buildRows = (data) => {
+    const rows = [];
+    const sizeList = data?.sizes ?? [];
+    const report = data?.report ?? [];
+
+    if (!report.length) return rows;
+
+    const orderRow = { type_row: "Order", total: num(data?.order?.total) };
+    sizeList.forEach((sz) => {
+        orderRow[`size_${sz}`] = num(data?.order?.sizes?.[sz]);
+    });
+    rows.push(orderRow);
+
+    const summary = {};
+    sizeList.forEach((sz) => (summary[sz] = 0));
+
+    report.forEach((rep) => {
+        (rep.panels ?? []).forEach((p) => {
+            ["outgoing", "incoming", "reject", "balance"].forEach((type) => {
+                const block = p[type] ?? {};
+
+                const row = {
+                    style: rep.style,
+                    kpno: rep.kpno,
+                    combine_pro: rep.combine_pro,
+                    color: rep.color,
+                    panel: p.panel,
+                    type_row: type.charAt(0).toUpperCase() + type.slice(1),
+                    total: num(block.total),
+                };
+
+                sizeList.forEach((sz) => {
+                    const val = num(block.sizes?.[sz]);
+                    row[`size_${sz}`] = val;
+                    if (type === "incoming") summary[sz] += val;
+                });
+
+                rows.push(row);
+            });
+        });
+    });
+
+    const summaryRowData = { type_row: "Summary (Incoming)", total: "" };
+    sizeList.forEach((sz) => {
+        summaryRowData[`size_${sz}`] = summary[sz];
+    });
+    rows.push(summaryRowData);
+
+    return rows;
+};
+
+const exportRows = computed(() =>
+    buildRows({
+        sizes: sizes.value,
+        order: orderInfo.value,
+        report: groupItems(filteredItems.value),
+    })
+);
+
+const columnDefs = computed(() => [
+    { field: "style", headerName: "Style", filter: false, sortable: false },
+    { field: "kpno", headerName: "KP", filter: false, sortable: false },
+    { field: "combine_pro", headerName: "PRO", filter: false, sortable: false },
+    { field: "color", headerName: "Color", filter: false, sortable: false },
+    { field: "panel", headerName: "Panel", filter: false, sortable: false },
+    { field: "type_row", headerName: "Qty", filter: false, sortable: false },
+    ...sizes.value.map((sz) => ({
+        field: `size_${sz}`,
+        headerName: String(sz),
+        filter: false,
+        sortable: false,
+    })),
+    { field: "total", headerName: "Total", filter: false, sortable: false },
+]);
+
 const getExportColumns = () => {
-    return [
-        { header: "Style", field: "style" },
-        { header: "KP", field: "kpno" },
-        { header: "PRO", field: "combine_pro" },
-        { header: "Color", field: "color" },
-        { header: "Panel", field: "panel" },
-        { header: "Qty", field: "type_row" },
-        ...sizes.value.map((sz) => ({
-            header: String(sz),
-            field: `size_${sz}`,
-        })),
-        { header: "Total", field: "total" },
-    ];
+    return columnDefs.value.map((col) => ({
+        header: col.headerName,
+        field: col.field,
+    }));
 };
 
 const onBtnExport = () => {
@@ -210,186 +489,8 @@ const onBtnExportPdf = () => {
     });
 };
 
-const num = (v) => Number(v ?? 0);
-
-const showPro = (p) => (p.data?.firstPro ? p.value : "");
-const showPanel = (p) => (p.data?.firstPanel ? p.value : "");
-
-const boldRow = (p) =>
-    p.data?.kind === "summary" ? "font-bold" : "";
-
-// Header dua baris (kolom group):
-//   baris 1 = Qty / label ukuran / Total
-//   baris 2 = judul kolom / Order / nilai Order per ukuran / total Order
-const columnDefs = computed(() => [
-    {
-        headerName: "",
-        headerClass: "font-bold",
-        children: [
-            {
-                field: "style",
-                headerName: "Style",
-                minWidth: 110,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                valueFormatter: showPro,
-            },
-        ],
-    },
-    {
-        headerName: "",
-        children: [
-            {
-                field: "kpno",
-                headerName: "KP",
-                minWidth: 110,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                valueFormatter: showPro,
-            },
-        ],
-    },
-    {
-        headerName: "",
-        children: [
-            {
-                field: "combine_pro",
-                headerName: "PRO",
-                minWidth: 130,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                valueFormatter: showPro,
-            },
-        ],
-    },
-    {
-        headerName: "",
-        children: [
-            {
-                field: "color",
-                headerName: "Color",
-                minWidth: 90,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                valueFormatter: showPro,
-            },
-        ],
-    },
-    {
-        headerName: "",
-        children: [
-            {
-                field: "panel",
-                headerName: "Panel",
-                minWidth: 160,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                valueFormatter: showPanel,
-            },
-        ],
-    },
-    {
-        headerName: "Qty",
-        children: [
-            {
-                field: "type_row",
-                headerName: "Order",
-                minWidth: 100,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                cellClass: boldRow,
-            },
-        ],
-    },
-    ...sizes.value.map((sz) => ({
-        headerName: String(sz),
-        children: [
-            {
-                field: `size_${sz}`,
-                headerName: String(num(orderInfo.value.sizes?.[sz])),
-                minWidth: 70,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                cellClass: boldRow,
-            },
-        ],
-    })),
-    {
-        headerName: "Total",
-        children: [
-            {
-                field: "total",
-                headerName: String(num(orderInfo.value.total)),
-                minWidth: 80,
-                filter: false,
-                sortable: false,
-                flex: 1,
-                cellClass: boldRow,
-            },
-        ],
-    },
-]);
-
-const buildRows = (data) => {
-    const rows = [];
-    const sizeList = data?.sizes ?? [];
-    const summary = {};
-
-    sizeList.forEach((sz) => (summary[sz] = 0));
-
-    // Baris per PRO > Panel > (Outgoing, Incoming, Reject, Balance)
-    (data?.report ?? []).forEach((rep) => {
-        (rep.panels ?? []).forEach((p, pIndex) => {
-            ["outgoing", "incoming", "reject", "balance"].forEach((type, tIndex) => {
-                const block = p[type] ?? {};
-
-                const row = {
-                    kind: "data",
-                    firstPro: pIndex === 0 && tIndex === 0,
-                    firstPanel: tIndex === 0,
-                    style: rep.style,
-                    kpno: rep.kpno,
-                    combine_pro: rep.combine_pro,
-                    color: rep.color,
-                    panel: p.panel,
-                    type_row: type.charAt(0).toUpperCase() + type.slice(1),
-                    total: num(block.total),
-                };
-
-                sizeList.forEach((sz) => {
-                    const val = num(block.sizes?.[sz]);
-                    row[`size_${sz}`] = val;
-                    if (type === "incoming") summary[sz] += val;
-                });
-
-                rows.push(row);
-            });
-        });
-    });
-
-    if ((data?.report ?? []).length) {
-        const row = {
-            kind: "summary",
-            type_row: "Summary",
-        };
-        sizeList.forEach((sz) => {
-            row[`size_${sz}`] = summary[sz];
-        });
-        rows.push(row);
-    }
-
-    return rows;
-};
-
 const clearData = () => {
-    rawData.value = [];
+    reportData.value = [];
     sizes.value = [];
     orderInfo.value = { sizes: {}, total: 0 };
 };
@@ -431,7 +532,7 @@ const loadDataFilter = async () => {
 
         sizes.value = data?.data?.sizes ?? [];
         orderInfo.value = data?.data?.order ?? { sizes: {}, total: 0 };
-        rawData.value = buildRows(data?.data);
+        reportData.value = data?.data?.report ?? [];
 
     } catch (err) {
         console.error("Failed Load Data:", err);
@@ -500,6 +601,8 @@ const resetFilter = async () => {
     try {
         form.value.kpno = "";
         form.value.factory = "";
+        onlyBalance.value = false;
+        searchKeyword.value = "";
 
         all_kpno.value = [];
         clearData();
