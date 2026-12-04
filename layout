@@ -1,21 +1,13 @@
 ALTER TABLE intellocut_layerman
-    ADD COLUMN idgroup VARCHAR(50) NULL AFTER idshell;
+    MODIFY COLUMN idgroup INT UNSIGNED NULL;
 
-'idshelldetail' => $detail->id,
-'idgroup'       => trim((string) $detail->group) !== '' ? $detail->group : null,
-'marker'        => $detail->marker,
-'iduser'        => optional(session('user'))->id ?? auth()->id(),
+$lay = DB::transaction(function () use ($header, $detail) {
+    $groupId = is_numeric($detail->group) ? (int) $detail->group : null;
 
-if ($lay->idgroup === null && trim((string) $detail->group) !== '') {
-    $lay->idgroup = $detail->group;
+    $lay = IntellocutLayerman::firstOrCreate(
+
+'idgroup'       => $groupId,
+
+if ($lay->idgroup === null && $groupId !== null) {
+    $lay->idgroup = $groupId;
 }
-
-$lay->status     = 'running';
-$lay->started_at = $lay->started_at ?: now();
-
-
-
-UPDATE intellocut_layerman l
-JOIN intellocut_shell_details sd ON sd.id = l.idshelldetail
-SET l.idgroup = sd.`group`
-WHERE l.idgroup IS NULL AND sd.`group` <> '';
