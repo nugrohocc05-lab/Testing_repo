@@ -1,0 +1,319 @@
+<?php
+
+namespace Modules\Cutting\Http\Controllers;
+
+use App\Http\Models\IntellocutDetail;
+use App\Http\Models\IntellocutHeader;
+use App\Http\Models\IntellocutLayerman;
+use App\Http\Models\IntellocutShellDetail;
+use App\Http\Models\IntellocutShellGroupFabric;
+use App\Http\Models\IntellocutShellHeader;
+use App\Http\Models\MasterIntellocutColor;
+use App\Http\Models\MasterIntellocutFabric;
+use App\Http\Models\MasterIntellocutShell;
+use App\Http\Models\MasterIntellocutSize;
+use App\Http\Models\MasterIntellocutStyle;
+use App\Http\Models\MasterIntellocutTable;
+use DB;
+use Illuminate\Http\Request;
+
+/**
+ * API Layerman untuk Android.
+ *
+ * Mewarisi IntellocutLayermanController supaya aturan bisnis (play, stop, save, endbits)
+ * memakai kode yang sama persis dengan web. Endpoint yang diwarisi tanpa diubah:
+ *   play($id), stop($id), save($id), endbits($id)
+ */
+class IntellocutLayermanApiController extends IntellocutLayermanController
+{
+    private const STATUS_LABELS = [
+        'not_started' => 'Not Started Yet',
+        'running'     => 'Running',
+        'stopped'     => 'Paused',
+    ];
+
+    // Tidak memanggil parent: middleware 'auth' milik web (session) tidak dipakai di API.
+    public function __construct()
+    {
+    }
+
+    // Jalan setelah middleware token selesai, sebelum method controller dipanggil.
+    public function callAction($method, $parameters)
+    {
+        $this->bootApiSession(request());
+
+        return parent::callAction($method, $parameters);
+    }
+
+    /**
+     * Kode web membaca session('user') dan session('db'). Di API tidak ada session login,
+     * jadi isinya diisi dari token untuk request ini saja (tidak disimpan).
+     */
+    protected function bootApiSession(Request $request)
+    {
+        $user = $request->user();
+
+        if (!$user) {
+            abort(401, 'Unauthenticated.');
+        }
+
+        $db = $this->resolveApiDb($request, $user);
+
+        session(['user' => $user, 'db' => $db]);
+
+        preconnect($db);
+
+        if (!str_contains($this->getAccess(), 'intellocut_layerman')) {
+            abort(403, 'Access denied.');
+        }
+    }
+
+    /**
+     * WAJIB DIISI: kembalikan objek db (yang punya properti iddb) untuk user ini,
+     * sama seperti yang disimpan web di session('db') saat login.
+     */
+    protected function resolveApiDb(Request $request, $user)
+    {
+        abort(500, 'resolveApiDb() belum diisi.');
+    }
+
+    public function tables()
+    {
+        $ids = IntellocutShellDetail::whereNotNull('idtable')
+            ->where('idtable', '<>', '')
+            ->distinct()
+            ->orderBy('idtable')
+            ->pluck('idtable');
+
+        $names = MasterIntellocutTable::whereIn('id', $ids)->pluck('nmtable', 'id');
+
+        $tables = [];
+
+        foreach ($ids as $id) {
+            $tables[] = [
+                'id'   => $id,
+                'name' => $names[$id] ?? 'Table ' . $id,
+            ];
+        }
+
+        return response()->json(['success' => true, 'tables' => $tables]);
+    }
+
+    public function lays(Request $request)
+    {
+        $this->validate($request, ['table' => 'required']);
+
+        $table = $request->input('table');
+
+        $sd    = (new IntellocutShellDetail())->getTable();
+        $sh    = (new IntellocutShellHeader())->getTable();
+        $hd    = (new IntellocutHeader())->getTable();
+        $dt    = (new IntellocutDetail())->getTable();
+        $lay   = (new IntellocutLayerman())->getTable();
+        $style = (new MasterIntellocutStyle())->getTable();
+        $shell = (new MasterIntellocutShell())->getTable();
+        $size  = (new MasterIntellocutSize())->getTable();
+        $color = (new MasterIntellocutColor())->getTable();
+
+        $rows = DB::table("$sd as sd")
+            ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
+            ->join("$hd as h", 'h.id', '=', 'sh.idheader')
+            ->leftJoin("$style as st", 'st.idstyle', '=', 'h.idstyle')
+            ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
+            ->leftJoin("$size as sz", 'sz.id', '=', 'sd.idsize')
+            ->leftJoin("$lay as l", function ($join) {
+                $join->on('l.idheader', '=', 'sh.idheader')
+                    ->on('l.idtable', '=', 'sd.idtable')
+                    ->on('l.lay', '=', 'sd.lay')
+                    ->on('l.idshell', '=', 'sd.idshell');
+            })
+            ->where('sd.idtable', $table)
+            ->where(function ($q) {
+                $q->whereNull('l.status')->orWhere('l.status', '<>', 'completed');
+            })
+            ->groupBy(
+                'h.id', 'h.order_number', 'h.created_at', 'st.nmstyle',
+                'sd.idshellheader', 'sd.lay', 'sd.idshell', 'ms.nmshell',
+                'l.status', 'l.actual_plies'
+            )
+            ->orderBy('h.id')
+            ->orderBy('sd.lay')
+            ->orderBy('sd.idshell')
+            ->selectRaw("
+                h.id                    as idheader,
+                h.order_number,
+                h.created_at,
+                COALESCE(st.nmstyle, h.idstyle) as style_name,
+                COALESCE(ms.nmshell, sd.idshell) as shell_name,
+                sd.lay,
+                sd.idshell,
+                MIN(sd.id)              as id,
+                GROUP_CONCAT(DISTINCT sd.`group` ORDER BY sd.`group` SEPARATOR ',') as grp,
+                MAX(sd.marker)          as marker,
+                MAX(sd.marker_length)   as marker_length,
+                MAX(sd.marker_length_inch) as marker_length_inch,
+                MAX(sd.width)           as width,
+                MAX(sd.width_inch)      as width_inch,
+                MAX(sd.plies)           as plies,
+                COALESCE(l.status, 'not_started') as layerman_status,
+                COALESCE(l.actual_plies, 0)       as layerman_plies,
+                GROUP_CONCAT(CONCAT(sd.ratio, '-', COALESCE(sz.nmsize, sd.idsize)) ORDER BY sd.id SEPARATOR ' | ') as ratio_text,
+                (SELECT GROUP_CONCAT(DISTINCT c.nmcolor SEPARATOR ', ')
+                   FROM $dt d
+                   JOIN $color c ON c.id = d.idcolor
+                  WHERE d.idheader = h.id AND d.idshell = sd.idshell) as color_name
+            ")
+            ->get();
+
+        $orders = [];
+
+        foreach ($rows->groupBy('idheader') as $idheader => $cards) {
+            $first = $cards->first();
+            $lays  = [];
+
+            foreach ($cards as $c) {
+                $groupText  = trim((string) $c->grp);
+                $groupLabel = $groupText === ''
+                    ? ''
+                    : (stripos($groupText, 'group') !== false ? $groupText : 'GROUP ' . $groupText);
+
+                $lengthYard = (float) $c->marker_length + ((float) $c->marker_length_inch / 36);
+                $widthInch  = (float) $c->width_inch + ((float) $c->width * 36);
+
+                $lays[] = [
+                    'id'                 => (int) $c->id,
+                    'lay'                => $c->lay,
+                    'group'              => $groupText,
+                    'group_label'        => $groupLabel,
+                    'part'               => $c->shell_name,
+                    'marker'             => $c->marker,
+                    'ratio'              => $c->ratio_text,
+                    'material_length_yd' => round($lengthYard, 4),
+                    'material_width_in'  => round($widthInch, 4),
+                    'planned_plies'      => (int) $c->plies,
+                    'actual_plies'       => (int) $c->layerman_plies,
+                    'status'             => $c->layerman_status,
+                    'status_label'       => self::STATUS_LABELS[$c->layerman_status] ?? $c->layerman_status,
+                ];
+            }
+
+            $colors = $cards->pluck('color_name')
+                ->filter()
+                ->flatMap(fn ($c) => explode(', ', $c))
+                ->unique()
+                ->implode(', ');
+
+            $orders[] = [
+                'idheader'     => (int) $idheader,
+                'order_number' => $first->order_number,
+                'created_at'   => $first->created_at,
+                'style'        => $first->style_name,
+                'parts'        => $cards->pluck('shell_name')->unique()->implode(', '),
+                'colors'       => $colors,
+                'lays'         => $lays,
+            ];
+        }
+
+        return response()->json([
+            'success'  => true,
+            'has_lays' => count($orders) > 0,
+            'orders'   => $orders,
+        ]);
+    }
+
+    public function detail($id)
+    {
+        [$detail, $shellHeader, $header] = $this->resolveContext($id);
+
+        $order = IntellocutDetail::where('idheader', $header->id)
+            ->where('idshell', $detail->idshell)
+            ->first();
+
+        $fabricId   = optional(IntellocutDetail::where('idheader', $header->id)->first())->idfabric;
+        $fabricName = optional(MasterIntellocutFabric::find($fabricId))->nmfabric ?? '-';
+
+        $styleName = optional(MasterIntellocutStyle::where('idstyle', $header->idstyle)->first())->nmstyle
+            ?? $header->idstyle;
+
+        $shellName = optional(MasterIntellocutShell::find($detail->idshell))->nmshell
+            ?? $detail->idshell;
+
+        $colorName = optional(MasterIntellocutColor::find(optional($order)->idcolor))->nmcolor
+            ?? optional($order)->idcolor;
+
+        $sizes = MasterIntellocutSize::get()->keyBy('id');
+
+        $ratioSize = IntellocutShellDetail::where('idshellheader', $detail->idshellheader)
+            ->where('lay', $detail->lay)
+            ->where('idtable', $detail->idtable)
+            ->where('idshell', $detail->idshell)
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($item) => [
+                'ratio'  => $item->ratio,
+                'idsize' => $item->idsize,
+                'marker' => $item->marker,
+                'nmsize' => optional($sizes->get($item->idsize))->nmsize ?? $item->idsize,
+            ])
+            ->values();
+
+        $saved = $this->formatSaved(
+            IntellocutLayerman::with('splices', 'shades.endbits')
+                ->where('idheader', $header->id)
+                ->where('idtable', $detail->idtable)
+                ->where('lay', $detail->lay)
+                ->where('idshell', $detail->idshell)
+                ->first()
+        );
+
+        $headerShellIds = IntellocutShellHeader::where('idheader', $header->id)
+            ->where('idshell', $detail->idshell)
+            ->pluck('id');
+
+        $groupOptions = IntellocutShellGroupFabric::whereIn('idshellheader', $headerShellIds)
+            ->whereNotNull('group')
+            ->distinct()
+            ->orderBy('group')
+            ->pluck('group')
+            ->values();
+
+        $groupText  = trim((string) $detail->group);
+        $groupLabel = $groupText === ''
+            ? ''
+            : (stripos($groupText, 'group') !== false ? $groupText : 'GROUP ' . $groupText);
+
+        return response()->json([
+            'success' => true,
+            'data'    => [
+                'id'     => (int) $detail->id,
+                'status' => $saved['status'] ?? 'not_started',
+                'order'  => [
+                    'id'           => (int) $header->id,
+                    'order_number' => $header->order_number,
+                    'remark'       => $header->remark,
+                    'style'        => $styleName,
+                    'color'        => $colorName,
+                    'fabric'       => $fabricName,
+                ],
+                'lay' => [
+                    'lay'           => $detail->lay,
+                    'group'         => $groupText,
+                    'group_label'   => $groupLabel,
+                    'part'          => $shellName,
+                    'marker'        => $detail->marker,
+                    'planned_plies' => (int) $detail->plies,
+                    'assigned_at'   => $detail->assign_at,
+                    'total_ratio'   => $ratioSize->sum('ratio'),
+                    'ratio'         => $ratioSize,
+                ],
+                'defaults' => [
+                    'material_width'  => ['yard' => (float) $detail->width, 'inch' => (float) $detail->width_inch],
+                    'material_length' => ['yard' => (float) $detail->marker_length, 'inch' => (float) $detail->marker_length_inch],
+                    'end_loss'        => ['yard' => 0, 'inch' => (float) $detail->end_loss],
+                ],
+                'group_options' => $groupOptions,
+                'saved'         => $saved,
+            ],
+        ]);
+    }
+}
