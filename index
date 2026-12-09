@@ -1,233 +1,78 @@
-<script setup>
-import { ref, watch } from "vue";
-import { useRouter, useRoute } from "vue-router";
-import { useLoadingStore } from "@/stores/loading";
-import { MagnifyingGlassIcon, ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/outline";
+import { utils, writeFile } from "xlsx";
+import { buildHeaderCells } from "./exportHeader";
 
-import UiButton from "@/components/ui/UiButton.vue"
-import UiInput from "@/components/ui/UiInput.vue"
-import UiCard from "@/components/ui/UiCard.vue"
-import UiTitle from "@/components/ui/UiTitle.vue"
-import UiGrid from "@/components/ui/UiGrid.vue";
-import UiAgGrid from "@/components/ui/UiAgGrid.vue";
-
-import api from "@/services/api";
-import FileIcon from "@/components/ui/FileIcon.vue";
-import { customSwal } from "@/composable/customSwal";
-
-const loading = useLoadingStore();
-const router = useRouter();
-const route = useRoute();
-const rawData = ref([]);
-const rawDataOrder = ref([]);
-const rawDataDeliveryFiles = ref([]);
-const rawDataReceiveFiles = ref([]);
-const searchKeyword = ref('')
-
-const defaultColDef = {
-    sortable: true,
-    filter: false,
-    resizable: true,
-    flex: 1,
-    minWidth: 100,
+const getNestedValue = (obj, path) => {
+    return path.split('.').reduce((acc, part) => acc && acc[part], obj);
 };
 
-const columnDefs = [
-    { headerName: "Color", field: "color" },
-    { headerName: "Size", field: "size", minWidth: 80 },
-    { headerName: "Shell", field: "shell", minWidth: 110 },
-    { headerName: "Panel", field: "panel", minWidth: 180 },
-    { headerName: "Qty Order", field: "order_qty" },
-    {
-        headerName: "T3",
-        marryChildren: true,
-        children: [
-            { headerName: "Receive", field: "receive" },
-            { headerName: "Loading", field: "loading" },
-            { headerName: "Finish", field: "finish" },
-            { headerName: "QC", field: "qc", minWidth: 80 },
-            { headerName: "Shipment", field: "shipment", minWidth: 110 },
-            { headerName: "Balance Send", field: "balance_send", minWidth: 130 },
-        ],
-    },
-    { headerName: "Reject", field: "reject" },
-];
-
-const buildRows = (apiData) => {
-    return apiData.map((item) => {
-        const receive = Number(item.receive) || 0;
-        const shipment = Number(item.shipment) || 0;
-
-        return {
-            color: item.nmcolor,
-            size: item.nmsize,
-            shell: item.nmshell,
-            panel: item.nmpanel,
-            order_qty: Number(item.order_qty) || 0,
-            receive,
-            loading: Number(item.loading) || 0,
-            finish: Number(item.finish) || 0,
-            qc: Number(item.qc) || 0,
-            shipment,
-            balance_send: shipment - receive,
-            reject: Number(item.reject) || 0,
-        };
+export const exportToExcel = ({ title, fileName, sheetName = "Sheet1", headers, fields, groups = [], gridData, formatters = {}, }) => {
+    const data = [];
+    gridData.value.forEachNodeAfterFilterAndSort((rowNode) => {
+        if (rowNode.data) data.push({ ...rowNode.data });
     });
-};
 
-const formatDate = (date) => {
-    if (!date) return '-';
+    // tanpa groups: perilaku lama, tidak berubah
+    if (!groups.some(Boolean)) {
+        const formattedData = data.map(item => {
+            const row = {};
+            headers.forEach((header, index) => {
+                const fieldKey = fields[index];
+                let value = getNestedValue(item, fieldKey);
 
-    const d = new Date(date);
-
-    const isDate = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Jakarta',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-    }).format(d).replace(/\//g, '-');
-
-    const time = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Jakarta',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-    }).format(d);
-
-    return `${isDate} | ${time}`;
-};
-
-const downloadFile = async (file) => {
-    let objectUrl;
-
-    try {
-        loading.show();
-
-        const fileData =
-            typeof file === "string"
-                ? {
-                    filename: file,
-                    extension: "",
+                if (formatters[fieldKey] && value != null) {
+                    value = formatters[fieldKey](value, item);
                 }
-                : file;
 
-        const filename = fileData.filename;
-        const extension = fileData.extension || "";
-
-        if (!filename) {
-            throw new Error("File name not found.");
-        }
-
-        const endpoint = `/api/v1/deliverymaterial/showfile/${encodeURIComponent(filename)}`;
-
-        const response = await api.get(endpoint, {
-            responseType: "blob",
+                row[header] = value ?? "-";
+            });
+            return row;
         });
 
-        if (!response.data || response.data.size === 0) {
-            throw new Error("The downloaded file is empty.");
-        }
+        const sheet = utils.aoa_to_sheet([[title], []]);
+        utils.sheet_add_json(sheet, formattedData, { origin: "A3", skipHeader: false });
 
-        const contentType = response.headers?.["content-type"] || "";
+        const book = utils.book_new();
+        utils.book_append_sheet(book, sheet, sheetName);
+        writeFile(book, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
+        return;
+    }
 
-        if (
-            contentType.includes("application/json") ||
-            contentType.includes("text/plain")
-        ) {
-            const text = await response.data.text();
+    const body = data.map(item =>
+        fields.map(field => {
+            let value = getNestedValue(item, field);
 
-            try {
-                const errorData = JSON.parse(text);
-                throw new Error(
-                    errorData.message || "Failed to download the file."
-                );
-            } catch (error) {
-                if (error.message !== "Failed to download the file.") {
-                    if (contentType.includes("application/json")) {
-                        throw new Error("The server returned an error response.");
-                    }
-                } else {
-                    throw error;
-                }
+            if (formatters[field] && value != null) {
+                value = formatters[field](value, item);
             }
-        }
 
-        objectUrl = window.URL.createObjectURL(response.data);
+            return value ?? "-";
+        })
+    );
 
-        const link = document.createElement("a");
-        link.href = objectUrl;
-        link.download = extension
-            ? `${filename}.${extension}`
-            : filename;
-        link.style.display = "none";
+    const headerCells = buildHeaderCells(headers, groups);
+    const headerRows = headerCells.map(() => headers.map(() => ""));
+    const merges = [];
+    const startRow = 2;
 
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
+    headerCells.forEach((cells, r) => {
+        cells.forEach(({ text, col, colSpan, rowSpan }) => {
+            headerRows[r][col] = text;
 
-        window.setTimeout(() => {
-            window.URL.revokeObjectURL(objectUrl);
-        }, 1000);
-
-    } catch (err) {
-        console.error("Download error:", err);
-
-        await customSwal.error({
-            title: "Download Failed",
-            text:
-                err.response?.data?.message ||
-                err.message ||
-                "An error occurred while downloading the file.",
+            if (colSpan > 1 || rowSpan > 1) {
+                merges.push({
+                    s: { r: startRow + r, c: col },
+                    e: { r: startRow + r + rowSpan - 1, c: col + colSpan - 1 },
+                });
+            }
         });
-    } finally {
-        loading.hide();
-    }
+    });
+
+    const worksheet = utils.aoa_to_sheet([[title], [], ...headerRows, ...body]);
+    worksheet["!merges"] = merges;
+
+    const workbook = utils.book_new();
+    utils.book_append_sheet(workbook, worksheet, sheetName);
+
+    const finalFileName = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`;
+    writeFile(workbook, finalFileName);
 };
-
-const loadData = async () => {
-    const { factory, kpno, combine_pro } = route.params;
-
-    rawData.value = [];
-    rawDataOrder.value = [];
-    rawDataDeliveryFiles.value = [];
-    rawDataReceiveFiles.value = [];
-    searchKeyword.value = "";
-
-    try {
-        loading.show();
-
-        const params = new URLSearchParams({ factory, kpno, combine_pro });
-        const endpoint = `/api/v1/summary-artwork-report/detail?${params.toString()}`;
-        const { data } = await api.get(endpoint);
-
-        rawData.value = buildRows(data?.data ?? []);
-
-        rawDataOrder.value = [{
-            factory: data?.factory?.namafactory,
-            kpno: data?.kpno,
-            combine_pro: data?.combine_pro,
-        }];
-
-        rawDataDeliveryFiles.value = data?.files ?? [];
-        rawDataReceiveFiles.value = data?.receivefiles ?? [];
-    } catch (err) {
-        console.error("Failed Load Detail:", err);
-
-        if (err?.response?.status === 401) {
-            router.push("/login");
-        }
-    } finally {
-        loading.hide();
-    }
-};
-
-// jalan saat pertama dibuka dan setiap parameter route berganti
-watch(
-    () => route.name === 'summary-report-artwork-detail' ? route.fullPath : null,
-    (path) => {
-        if (path) loadData();
-    },
-    { immediate: true }
-);
-</script>
