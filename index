@@ -1,197 +1,45 @@
-<template>
-    <div class="px-6">
-        <UiTitle align="center" title="Summary Artwork Report"/>
-        <div class="mb-4 grid w-full grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-12">
-            <div class="xl:col-span-2">
-                <UiMultiSelect
-                    v-model="form.factory"
-                    :options="factorys"
-                    label="Factory"
-                    placeholder="-- Select Factory --"
-                    class="w-full"
-                    @update:model-value="loadFilter"
-                />
-            </div>
-
-            <div class="flex w-full gap-2 xl:col-span-3 items-end">
-                <UiButton
-                    variant="warning"
-                    class="w-full sm:w-auto"
-                    @click="resetFilter"
-                >
-                    Reset
-                </UiButton>
-            </div>
-            
-            <div class="flex w-full items-end justify-end gap-2 xl:col-span-4 xl:col-start-9">
-                <div class="flex shrink-0 items-center gap-1">
-                    <UiTooltip content="PDF" position="bottom">
-                        <UiButton variant="teritary" class="shrink-0" @click="onBtnExportPdf">
-                            <i class="fa-regular fa-file-pdf text-2xl"></i>
-                        </UiButton>
-                    </UiTooltip>
-
-                    <UiTooltip content="Excel" position="bottom">
-                        <UiButton variant="teritary" class="shrink-0" @click="onBtnExport">
-                            <i class="fa-regular fa-file-excel text-2xl"></i>
-                        </UiButton>
-                    </UiTooltip>
-                </div>
-                
-                <div class="min-w-0 w-50">
-                    <UiInput
-                        v-model="searchKeyword"
-                        placeholder="Search"
-                        class="w-full rounded-lg"
-                    >
-                        <template #prefix>
-                            <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
-                        </template>
-                    </UiInput>
-                </div>
-            </div>
-        </div>
-        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="mb-10 my-zebra-grid"
-            :quickFilterText="searchKeyword" @grid-ready="onGridReady" :headerHeight="35" :groupHeaderHeight="35" :emptyBodyHeight="100"></UiAgGrid>
-    </div>
-</template>
-
 <script setup>
-import { getCurrentDateTime } from '@/utils/date';
-
-import { ref, onMounted, computed, nextTick, onActivated } from "vue";
-import { useRouter } from "vue-router";
+import { ref, watch } from "vue";
+import { useRouter, useRoute } from "vue-router";
 import { useLoadingStore } from "@/stores/loading";
-import { MagnifyingGlassIcon } from "@heroicons/vue/24/outline";
-
-const { datetime } = getCurrentDateTime('-', ':');
+import { MagnifyingGlassIcon, ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/outline";
 
 import UiButton from "@/components/ui/UiButton.vue"
 import UiInput from "@/components/ui/UiInput.vue"
+import UiCard from "@/components/ui/UiCard.vue"
 import UiTitle from "@/components/ui/UiTitle.vue"
-import UiAgGrid from '@/components/ui/UiAgGrid.vue';
+import UiGrid from "@/components/ui/UiGrid.vue";
+import UiAgGrid from "@/components/ui/UiAgGrid.vue";
 
 import api from "@/services/api";
-import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
-import { exportToPdf } from '@/utils/pdfExporter';
-import { exportToExcel } from '@/utils/excelExporter';
-import UiTooltip from '@/components/ui/UiTooltip.vue';
-
-defineOptions({name: 'ShipmentOrderReport'});
+import FileIcon from "@/components/ui/FileIcon.vue";
+import { customSwal } from "@/composable/customSwal";
 
 const loading = useLoadingStore();
 const router = useRouter();
+const route = useRoute();
 const rawData = ref([]);
+const rawDataOrder = ref([]);
+const rawDataDeliveryFiles = ref([]);
+const rawDataReceiveFiles = ref([]);
 const searchKeyword = ref('')
-const gridApi = ref(null);
-const factorys = ref([]);
-const selectedFactory = ref("");
 
 const defaultColDef = {
-  sortable: true,
-  filter: false,
-  resizable: true,
-  flex: 1,
-  minWidth: 100,
-  cellClass: 'cursor-pointer'
-}
-
-const form = ref({
-    factory: "",
-});
-
-const onGridReady = (params) => {
-    gridApi.value = params.api;
-    params.api.addEventListener('rowClicked', onRowClicked);
+    sortable: true,
+    filter: false,
+    resizable: true,
+    flex: 1,
+    minWidth: 100,
 };
 
-const onRowClicked = ({ data }) => {
-    const factory = selectedFactory.value;
-
-    if (!factory || !data?.kpno || !data?.pro) return;
-
-    router.push({
-        name: 'summary-report-artwork-detail',
-        params: {
-            factory,
-            kpno: data.kpno,
-            combine_pro: data.pro,
-        },
-    });
-};
-
-const getExportColumns = () => {
-    const flatColumns = columnDefs.value.flatMap((col) =>
-        col.children
-            ? col.children.map((child) => ({ ...child, headerName: `${col.headerName} ${child.headerName}` }))
-            : [col]
-    );
-
-    return flatColumns
-        .filter((col) => col.field && col.headerName)
-        .map((col) => ({
-            header: col.headerName,
-            field: col.field,
-        }));
-};
-
-const onBtnExport = () => {
-    if (!gridApi.value) {
-        alert("Please Wait!");
-        return;
-    }
-
-    const columns = getExportColumns();
-
-    const fileName = `summary-artwork-report-${datetime.replace(' ', '_')}.xlsx`;
-
-    exportToExcel({
-        title: `Summary Artwork Report ${datetime}`,
-        fileName,
-        sheetName: "Summary Artwork Report",
-        headers: columns.map(col => col.header),
-        fields: columns.map(col => col.field),
-        gridData: gridApi,
-    });
-};
-
-const onBtnExportPdf = () => {
-    if (!gridApi.value) {
-        alert("Please Wait!");
-        return;
-    }
-
-    const columns = getExportColumns();
-
-    const nameFile = `summary-artwork-report-${datetime.replace(' ', '_')}`;
-
-    exportToPdf({
-        title: `Summary Artwork Report ${datetime}`,
-        fileName: nameFile,
-        headers: columns.map(col => col.header),
-        fields: columns.map(col => col.field),
-        gridData: gridApi,
-        orientation: "l",
-    });
-};
-
-const columnDefs = computed(() => [
-    { headerName: "KP", field: "kpno", minWidth: 130 },
-    { headerName: "PRO", field: "pro", minWidth: 140 },
-    { headerName: "Style", field: "style", minWidth: 120 },
+const columnDefs = [
+    { headerName: "Color", field: "color" },
+    { headerName: "Size", field: "size", minWidth: 80 },
+    { headerName: "Shell", field: "shell", minWidth: 110 },
+    { headerName: "Panel", field: "panel", minWidth: 180 },
     { headerName: "Qty Order", field: "order_qty" },
     {
-        headerName: "Cutting",
-        groupId: "cutting_send",
-        marryChildren: true,
-        children: [
-            { headerName: "Sending", field: "sending" },
-            { headerName: "Balance KP", field: "balance_kp", minWidth: 120 },
-        ],
-    },
-    {
         headerName: "T3",
-        groupId: "t3",
         marryChildren: true,
         children: [
             { headerName: "Receive", field: "receive" },
@@ -202,67 +50,169 @@ const columnDefs = computed(() => [
             { headerName: "Balance Send", field: "balance_send", minWidth: 130 },
         ],
     },
-    {
-        headerName: "Cutting",
-        groupId: "cutting_receive",
-        marryChildren: true,
-        children: [
-            { headerName: "Receive", field: "cutting_receive" },
-            { headerName: "Reject", field: "reject" },
-        ],
-    },
-]);
+    { headerName: "Reject", field: "reject" },
+];
 
 const buildRows = (apiData) => {
     return apiData.map((item) => {
-        const orderQty = Number(item.order_qty) || 0;
         const receive = Number(item.receive) || 0;
         const shipment = Number(item.shipment) || 0;
-        // sending & cutting_receive belum ada di response API
-        const sending = item.sending != null ? Number(item.sending) : null;
 
         return {
-            kpno: item.kpno,
-            pro: item.combine_pro,
-            style: item.nmstyle,
-            order_qty: orderQty,
-            sending,
-            balance_kp: sending !== null ? sending - orderQty : null,
+            color: item.nmcolor,
+            size: item.nmsize,
+            shell: item.nmshell,
+            panel: item.nmpanel,
+            order_qty: Number(item.order_qty) || 0,
             receive,
             loading: Number(item.loading) || 0,
             finish: Number(item.finish) || 0,
             qc: Number(item.qc) || 0,
             shipment,
             balance_send: shipment - receive,
-            cutting_receive: item.cutting_receive != null ? Number(item.cutting_receive) : null,
             reject: Number(item.reject) || 0,
         };
     });
 };
 
-const loadFilter = async () => {
-    await loadDataFilter();
+const formatDate = (date) => {
+    if (!date) return '-';
+
+    const d = new Date(date);
+
+    const isDate = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    }).format(d).replace(/\//g, '-');
+
+    const time = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+    }).format(d);
+
+    return `${isDate} | ${time}`;
 };
 
-const loadDataFilter = async () => {
+const downloadFile = async (file) => {
+    let objectUrl;
+
     try {
         loading.show();
 
-        const params = new URLSearchParams();
+        const fileData =
+            typeof file === "string"
+                ? {
+                    filename: file,
+                    extension: "",
+                }
+                : file;
 
-        if (form.value.factory) {
-            params.append("factory", form.value.factory);
+        const filename = fileData.filename;
+        const extension = fileData.extension || "";
+
+        if (!filename) {
+            throw new Error("File name not found.");
         }
 
-        const endpoint = `/api/v1/summary-artwork-report/getdata?${params.toString()}`;
+        const endpoint = `/api/v1/deliverymaterial/showfile/${encodeURIComponent(filename)}`;
 
+        const response = await api.get(endpoint, {
+            responseType: "blob",
+        });
+
+        if (!response.data || response.data.size === 0) {
+            throw new Error("The downloaded file is empty.");
+        }
+
+        const contentType = response.headers?.["content-type"] || "";
+
+        if (
+            contentType.includes("application/json") ||
+            contentType.includes("text/plain")
+        ) {
+            const text = await response.data.text();
+
+            try {
+                const errorData = JSON.parse(text);
+                throw new Error(
+                    errorData.message || "Failed to download the file."
+                );
+            } catch (error) {
+                if (error.message !== "Failed to download the file.") {
+                    if (contentType.includes("application/json")) {
+                        throw new Error("The server returned an error response.");
+                    }
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        objectUrl = window.URL.createObjectURL(response.data);
+
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = extension
+            ? `${filename}.${extension}`
+            : filename;
+        link.style.display = "none";
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        window.setTimeout(() => {
+            window.URL.revokeObjectURL(objectUrl);
+        }, 1000);
+
+    } catch (err) {
+        console.error("Download error:", err);
+
+        await customSwal.error({
+            title: "Download Failed",
+            text:
+                err.response?.data?.message ||
+                err.message ||
+                "An error occurred while downloading the file.",
+        });
+    } finally {
+        loading.hide();
+    }
+};
+
+const loadData = async () => {
+    const { factory, kpno, combine_pro } = route.params;
+
+    rawData.value = [];
+    rawDataOrder.value = [];
+    rawDataDeliveryFiles.value = [];
+    rawDataReceiveFiles.value = [];
+    searchKeyword.value = "";
+
+    try {
+        loading.show();
+
+        const params = new URLSearchParams({ factory, kpno, combine_pro });
+        const endpoint = `/api/v1/summary-artwork-report/detail?${params.toString()}`;
         const { data } = await api.get(endpoint);
 
         rawData.value = buildRows(data?.data ?? []);
-        selectedFactory.value = data?.factory?.idfactory ?? "";
 
+        rawDataOrder.value = [{
+            factory: data?.factory?.namafactory,
+            kpno: data?.kpno,
+            combine_pro: data?.combine_pro,
+        }];
+
+        rawDataDeliveryFiles.value = data?.files ?? [];
+        rawDataReceiveFiles.value = data?.receivefiles ?? [];
     } catch (err) {
-        console.error("Failed Load Data:", err);
+        console.error("Failed Load Detail:", err);
 
         if (err?.response?.status === 401) {
             router.push("/login");
@@ -272,50 +222,12 @@ const loadDataFilter = async () => {
     }
 };
 
-const loadDataFactory = async () => {
-    try {
-        loading.show();
-
-        const endpoint = `/api/v1/summary-artwork-report/select-factory`;
-        const { data } = await api.get(endpoint);
-
-        factorys.value = (data?.data ?? []).map((item) => ({
-            value: item.idfactory,
-            label: item.namafactory,
-        }));
-
-    } catch (err) {
-        console.error("Failed Load Factory:", err);
-
-        if (err?.response?.status === 401) {
-            router.push("/login");
-        }
-    } finally {
-        loading.hide();
-    }
-};
-
-onMounted(async () => {
-    await loadDataFactory();
-});
-
-onActivated(() => {
-    loadDataFilter();
-});
-
-const resetFilter = async () => {
-    loading.show();
-    try {
-        form.value.factory = "";
-        searchKeyword.value = "";
-        rawData.value = [];
-        selectedFactory.value = "";
-
-        await nextTick();
-        await new Promise(resolve => setTimeout(resolve, 100));
-    } finally {
-        loading.hide();
-    }
-};
-
+// jalan saat pertama dibuka dan setiap parameter route berganti
+watch(
+    () => route.name === 'summary-report-artwork-detail' ? route.fullPath : null,
+    (path) => {
+        if (path) loadData();
+    },
+    { immediate: true }
+);
 </script>
