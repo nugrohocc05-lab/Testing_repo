@@ -1,57 +1,301 @@
-<div class="modal-body">
-    <div class="d-flex gap-2 mb-2">
-        <div class="flex-fill fw-bold">Yard</div>
-        <div class="flex-fill fw-bold">Inch</div>
-        <div style="width: 52px;"></div>
+<template>
+    <div class="px-6">
+        <UiTitle align="center" title="Summary Artwork Report"/>
+        <div class="mb-4 grid w-full grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-12">
+            <div class="xl:col-span-2">
+                <UiMultiSelect
+                    v-model="form.factory"
+                    :options="factorys"
+                    label="Factory"
+                    placeholder="-- Select Factory --"
+                    class="w-full"
+                    @update:model-value="loadFilter"
+                />
+            </div>
+
+            <div class="flex w-full gap-2 xl:col-span-3 items-end">
+                <UiButton
+                    variant="warning"
+                    class="w-full sm:w-auto"
+                    @click="resetFilter"
+                >
+                    Reset
+                </UiButton>
+            </div>
+            
+            <div class="flex w-full items-end justify-end gap-2 xl:col-span-4 xl:col-start-9">
+                <div class="flex shrink-0 items-center gap-1">
+                    <UiTooltip content="PDF" position="bottom">
+                        <UiButton variant="teritary" class="shrink-0" @click="onBtnExportPdf">
+                            <i class="fa-regular fa-file-pdf text-2xl"></i>
+                        </UiButton>
+                    </UiTooltip>
+
+                    <UiTooltip content="Excel" position="bottom">
+                        <UiButton variant="teritary" class="shrink-0" @click="onBtnExport">
+                            <i class="fa-regular fa-file-excel text-2xl"></i>
+                        </UiButton>
+                    </UiTooltip>
+                </div>
+                
+                <div class="min-w-0 w-50">
+                    <UiInput
+                        v-model="searchKeyword"
+                        placeholder="Search"
+                        class="w-full rounded-lg"
+                    >
+                        <template #prefix>
+                            <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
+                        </template>
+                    </UiInput>
+                </div>
+            </div>
+        </div>
+        <UiAgGrid :rowData="rawData" :columnDefs="columnDefs" :defaultColDef="defaultColDef" class="mb-10 my-zebra-grid"
+            :quickFilterText="searchKeyword" @grid-ready="onGridReady" :headerHeight="35" :groupHeaderHeight="35" :emptyBodyHeight="100"></UiAgGrid>
     </div>
+</template>
 
-    <div id="wastageInputs"></div>
-</div>
+<script setup>
+import { getCurrentDateTime } from '@/utils/date';
 
-function wastageRowTemplate(value) {
-    value = value || {};
+import { ref, onMounted, computed, nextTick, onActivated } from "vue";
+import { useRouter } from "vue-router";
+import { useLoadingStore } from "@/stores/loading";
+import { MagnifyingGlassIcon } from "@heroicons/vue/24/outline";
 
-    function btn(cls, color, icon) {
-        return `
-            <button type="button"
-                class="btn ${cls} p-0 border-0 rounded-circle d-inline-flex align-items-center justify-content-center text-white"
-                style="width: 24px; height: 24px; background-color: ${color}; flex-shrink: 0;">
-                <i class="bi bi-${icon}-lg" style="font-size: 12px;"></i>
-            </button>`;
+const { datetime } = getCurrentDateTime('-', ':');
+
+import UiButton from "@/components/ui/UiButton.vue"
+import UiInput from "@/components/ui/UiInput.vue"
+import UiTitle from "@/components/ui/UiTitle.vue"
+import UiAgGrid from '@/components/ui/UiAgGrid.vue';
+
+import api from "@/services/api";
+import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
+import { exportToPdf } from '@/utils/pdfExporter';
+import { exportToExcel } from '@/utils/excelExporter';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
+
+defineOptions({name: 'ShipmentOrderReport'});
+
+const loading = useLoadingStore();
+const router = useRouter();
+const rawData = ref([]);
+const searchKeyword = ref('')
+const gridApi = ref(null);
+const factorys = ref([]);
+
+const defaultColDef = {
+  sortable: true,
+  filter: false,
+  resizable: true,
+  flex: 1,
+  minWidth: 100
+}
+
+const form = ref({
+    factory: "",
+});
+
+const onGridReady = (params) => {
+    gridApi.value = params.api;
+};
+
+const getExportColumns = () => {
+    const flatColumns = columnDefs.value.flatMap((col) =>
+        col.children
+            ? col.children.map((child) => ({ ...child, headerName: `${col.headerName} ${child.headerName}` }))
+            : [col]
+    );
+
+    return flatColumns
+        .filter((col) => col.field && col.headerName)
+        .map((col) => ({
+            header: col.headerName,
+            field: col.field,
+        }));
+};
+
+const onBtnExport = () => {
+    if (!gridApi.value) {
+        alert("Please Wait!");
+        return;
     }
 
-    return `
-        <div class="wastage-row d-flex align-items-center gap-2 mb-2">
-            <input type="text" inputmode="decimal" maxlength="10"
-                class="form-control shadow-none lay-input wastage-yard"
-                style="min-width: 0; flex: 1;"
-                placeholder="0" value="${numVal(value.yard)}">
-            <input type="text" inputmode="decimal" maxlength="10"
-                class="form-control shadow-none lay-input wastage-inch"
-                style="min-width: 0; flex: 1;"
-                placeholder="0" value="${numVal(value.inch)}">
-            <div class="d-flex align-items-center gap-1" style="width: 52px; flex-shrink: 0;">
-                ${btn('btn-remove-wastage', '#ef4444', 'dash')}
-                ${btn('btn-add-wastage', '#3b93b8', 'plus')}
-            </div>
-        </div>`;
-}
+    const columns = getExportColumns();
 
-function syncWastageRows() {
-    var $rows = $('#wastageInputs .wastage-row');
+    const fileName = `summary-artwork-report-${datetime.replace(' ', '_')}.xlsx`;
 
-    // "-" disembunyikan kalau cuma 1 baris
-    $rows.find('.btn-remove-wastage').toggleClass('d-none', $rows.length <= 1);
+    exportToExcel({
+        title: `Summary Artwork Report ${datetime}`,
+        fileName,
+        sheetName: "Summary Artwork Report",
+        headers: columns.map(col => col.header),
+        fields: columns.map(col => col.field),
+        gridData: gridApi,
+    });
+};
 
-    // "+" hanya di baris terakhir
-    $rows.find('.btn-add-wastage').addClass('d-none');
-    $rows.last().find('.btn-add-wastage').removeClass('d-none');
-}
+const onBtnExportPdf = () => {
+    if (!gridApi.value) {
+        alert("Please Wait!");
+        return;
+    }
 
-$(document).on('click', '.btn-add-wastage', function() {
-    var $row = $(wastageRowTemplate({}));
+    const columns = getExportColumns();
 
-    $('#wastageInputs').append($row);
-    syncWastageRows();
-    $row.find('.wastage-yard').focus();
+    const nameFile = `summary-artwork-report-${datetime.replace(' ', '_')}`;
+
+    exportToPdf({
+        title: `Summary Artwork Report ${datetime}`,
+        fileName: nameFile,
+        headers: columns.map(col => col.header),
+        fields: columns.map(col => col.field),
+        gridData: gridApi,
+        orientation: "l",
+    });
+};
+
+const columnDefs = computed(() => [
+    { headerName: "KP", field: "kpno", minWidth: 130 },
+    { headerName: "PRO", field: "pro", minWidth: 140 },
+    { headerName: "Style", field: "style", minWidth: 120 },
+    { headerName: "Qty Order", field: "order_qty" },
+    {
+        headerName: "Cutting",
+        groupId: "cutting_send",
+        marryChildren: true,
+        children: [
+            { headerName: "Sending", field: "sending" },
+            { headerName: "Balance KP", field: "balance_kp", minWidth: 120 },
+        ],
+    },
+    {
+        headerName: "T3",
+        groupId: "t3",
+        marryChildren: true,
+        children: [
+            { headerName: "Receive", field: "receive" },
+            { headerName: "Loading", field: "loading" },
+            { headerName: "Finish", field: "finish" },
+            { headerName: "QC", field: "qc", minWidth: 80 },
+            { headerName: "Shipment", field: "shipment", minWidth: 110 },
+            { headerName: "Balance Send", field: "balance_send", minWidth: 130 },
+        ],
+    },
+    {
+        headerName: "Cutting",
+        groupId: "cutting_receive",
+        marryChildren: true,
+        children: [
+            { headerName: "Receive", field: "cutting_receive" },
+            { headerName: "Reject", field: "reject" },
+        ],
+    },
+]);
+
+const buildRows = (apiData) => {
+    return apiData.map((item) => {
+        const orderQty = Number(item.order_qty) || 0;
+        const receive = Number(item.receive) || 0;
+        const shipment = Number(item.shipment) || 0;
+        // sending & cutting_receive belum ada di response API
+        const sending = item.sending != null ? Number(item.sending) : null;
+
+        return {
+            kpno: item.kpno,
+            pro: item.combine_pro,
+            style: item.nmstyle,
+            order_qty: orderQty,
+            sending,
+            balance_kp: sending !== null ? sending - orderQty : null,
+            receive,
+            loading: Number(item.loading) || 0,
+            finish: Number(item.finish) || 0,
+            qc: Number(item.qc) || 0,
+            shipment,
+            balance_send: shipment - receive,
+            cutting_receive: item.cutting_receive != null ? Number(item.cutting_receive) : null,
+            reject: Number(item.reject) || 0,
+        };
+    });
+};
+
+const loadFilter = async () => {
+    await loadDataFilter();
+};
+
+const loadDataFilter = async () => {
+    try {
+        loading.show();
+
+        const params = new URLSearchParams();
+
+        if (form.value.factory) {
+            params.append("factory", form.value.factory);
+        }
+
+        const endpoint = `/api/v1/summary-artwork-report/getdata?${params.toString()}`;
+
+        const { data } = await api.get(endpoint);
+
+        rawData.value = buildRows(data?.data ?? []);
+
+    } catch (err) {
+        console.error("Failed Load Data:", err);
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
+    } finally {
+        loading.hide();
+    }
+};
+
+const loadDataFactory = async () => {
+    try {
+        loading.show();
+
+        const endpoint = `/api/v1/summary-artwork-report/select-factory`;
+        const { data } = await api.get(endpoint);
+
+        factorys.value = (data?.data ?? []).map((item) => ({
+            value: item.idfactory,
+            label: item.namafactory,
+        }));
+
+    } catch (err) {
+        console.error("Failed Load Factory:", err);
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
+    } finally {
+        loading.hide();
+    }
+};
+
+onMounted(async () => {
+    await loadDataFactory();
 });
+
+onActivated(() => {
+    loadDataFilter();
+});
+
+const resetFilter = async () => {
+    loading.show();
+    try {
+        form.value.factory = "";
+        searchKeyword.value = "";
+        rawData.value = [];
+
+        await nextTick();
+        await new Promise(resolve => setTimeout(resolve, 100));
+    } finally {
+        loading.hide();
+    }
+};
+
+</script>
