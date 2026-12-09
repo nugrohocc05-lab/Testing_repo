@@ -85,13 +85,15 @@ const rawData = ref([]);
 const searchKeyword = ref('')
 const gridApi = ref(null);
 const factorys = ref([]);
+const selectedFactory = ref("");
 
 const defaultColDef = {
   sortable: true,
   filter: false,
   resizable: true,
   flex: 1,
-  minWidth: 100
+  minWidth: 100,
+  cellClass: 'cursor-pointer'
 }
 
 const form = ref({
@@ -100,6 +102,22 @@ const form = ref({
 
 const onGridReady = (params) => {
     gridApi.value = params.api;
+    params.api.addEventListener('rowClicked', onRowClicked);
+};
+
+const onRowClicked = ({ data }) => {
+    const factory = selectedFactory.value;
+
+    if (!factory || !data?.kpno || !data?.pro) return;
+
+    router.push({
+        name: 'summary-report-artwork-detail',
+        params: {
+            factory,
+            kpno: data.kpno,
+            combine_pro: data.pro,
+        },
+    });
 };
 
 const getExportColumns = () => {
@@ -241,6 +259,7 @@ const loadDataFilter = async () => {
         const { data } = await api.get(endpoint);
 
         rawData.value = buildRows(data?.data ?? []);
+        selectedFactory.value = data?.factory?.idfactory ?? "";
 
     } catch (err) {
         console.error("Failed Load Data:", err);
@@ -290,6 +309,7 @@ const resetFilter = async () => {
         form.value.factory = "";
         searchKeyword.value = "";
         rawData.value = [];
+        selectedFactory.value = "";
 
         await nextTick();
         await new Promise(resolve => setTimeout(resolve, 100));
