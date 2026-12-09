@@ -1,43 +1,37 @@
-import { utils, writeFile } from "xlsx";
-import { buildHeaderCells } from "./exportHeader";
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { buildHeaderCells } from './exportHeader';
 
 const getNestedValue = (obj, path) => {
     return path.split('.').reduce((acc, part) => acc && acc[part], obj);
 };
 
-export const exportToExcel = ({ title, fileName, sheetName = "Sheet1", headers, fields, groups = [], gridData, formatters = {}, }) => {
-    const data = [];
+export const exportToPdf = ({
+    title,
+    fileName,
+    headers,
+    fields,
+    groups = [],
+    gridData,
+    orientation = 'p',
+    format = 'a4',
+    formatters = {},
+}) => {
+
+    const dataPDF = [];
     gridData.value.forEachNodeAfterFilterAndSort((rowNode) => {
-        if (rowNode.data) data.push({ ...rowNode.data });
+        if (rowNode.data) {
+            dataPDF.push({ ...rowNode.data });
+        }
     });
 
-    // tanpa groups: perilaku lama, tidak berubah
-    if (!groups.some(Boolean)) {
-        const formattedData = data.map(item => {
-            const row = {};
-            headers.forEach((header, index) => {
-                const fieldKey = fields[index];
-                let value = getNestedValue(item, fieldKey);
-
-                if (formatters[fieldKey] && value != null) {
-                    value = formatters[fieldKey](value, item);
-                }
-
-                row[header] = value ?? "-";
-            });
-            return row;
-        });
-
-        const sheet = utils.aoa_to_sheet([[title], []]);
-        utils.sheet_add_json(sheet, formattedData, { origin: "A3", skipHeader: false });
-
-        const book = utils.book_new();
-        utils.book_append_sheet(book, sheet, sheetName);
-        writeFile(book, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
+    if (!Array.isArray(dataPDF)) {
+        console.error("Invalid data format");
+        alert("Failed to export: Invalid data format.");
         return;
     }
 
-    const body = data.map(item =>
+    const bodyData = dataPDF.map(item =>
         fields.map(field => {
             let value = getNestedValue(item, field);
 
@@ -49,30 +43,88 @@ export const exportToExcel = ({ title, fileName, sheetName = "Sheet1", headers, 
         })
     );
 
-    const headerCells = buildHeaderCells(headers, groups);
-    const headerRows = headerCells.map(() => headers.map(() => ""));
-    const merges = [];
-    const startRow = 2;
+    // tanpa groups: header 1 baris seperti sebelumnya
+    const headData = groups.some(Boolean)
+        ? buildHeaderCells(headers, groups).map(cells =>
+            cells.map(({ text, colSpan, rowSpan }) => ({
+                content: text,
+                colSpan,
+                rowSpan,
+            }))
+        )
+        : [headers];
 
-    headerCells.forEach((cells, r) => {
-        cells.forEach(({ text, col, colSpan, rowSpan }) => {
-            headerRows[r][col] = text;
+    const columnCount = fields.length;
 
-            if (colSpan > 1 || rowSpan > 1) {
-                merges.push({
-                    s: { r: startRow + r, c: col },
-                    e: { r: startRow + r + rowSpan - 1, c: col + colSpan - 1 },
-                });
-            }
-        });
+    let pdfOrientation = orientation;
+    let pdfFormat = format;
+    let fontSize = 7;
+    let cellPadding = 5;
+
+    if (columnCount > 6) {
+        pdfOrientation = 'l';
+    }
+
+    if (columnCount > 12) {
+        pdfFormat = 'a3';
+        fontSize = 6;
+        cellPadding = 4;
+    }
+
+    if (columnCount > 20) {
+        pdfFormat = 'a3';
+        pdfOrientation = 'l';
+        fontSize = 5;
+        cellPadding = 3;
+    }
+
+    const doc = new jsPDF(
+        pdfOrientation,
+        'pt',
+        pdfFormat
+    );
+
+    doc.setFontSize(16);
+    doc.text(title, 40, 40);
+
+    autoTable(doc, {
+        head: headData,
+        body: bodyData,
+        startY: 70,
+
+        theme: 'striped',
+
+        tableWidth: 'auto',
+
+        styles: {
+            fontSize: fontSize,
+            cellPadding: cellPadding,
+            overflow: 'linebreak',
+            valign: 'middle',
+        },
+
+        headStyles: {
+            fillColor: [41, 128, 185],
+            fontSize: fontSize,
+            halign: 'start',
+            valign: 'middle',
+        },
+
+        margin: {
+            top: 40,
+            bottom: 40,
+            left: 30,
+            right: 30,
+        },
+
+        showHead: 'everyPage',
+
+        rowPageBreak: 'avoid',
     });
 
-    const worksheet = utils.aoa_to_sheet([[title], [], ...headerRows, ...body]);
-    worksheet["!merges"] = merges;
+    const finalFileName = fileName.endsWith('.pdf')
+        ? fileName
+        : `${fileName}.pdf`;
 
-    const workbook = utils.book_new();
-    utils.book_append_sheet(workbook, worksheet, sheetName);
-
-    const finalFileName = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`;
-    writeFile(workbook, finalFileName);
+    doc.save(finalFileName);
 };
