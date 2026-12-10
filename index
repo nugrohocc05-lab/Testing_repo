@@ -1,137 +1,68 @@
-<template>
-    <div class="px-6 pb-8">
-        <UiTitle :is-back="true" align="center" title="General Artwork Report - Progress Status KP">
-            <template #action-left>
-                <UiButton variant="teritary" @click="router.back()">
-                    <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
-                    <span class="text-xl ml-1">Back</span>
-                </UiButton>
-            </template>
-        </UiTitle>
+Hanya **`menus.js`** yang berubah:
 
-        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 py-4">
-            <div>
-                <h2 class="text-xl font-semibold text-slate-800">{{ header.supplier }}</h2>
-                <p class="text-sm text-slate-500 tabular-nums">{{ header.kk }}</p>
-                <p class="text-sm text-slate-500 tabular-nums">{{ header.kp }}</p>
-            </div>
-            <p class="text-sm text-slate-600">
-                <span class="text-2xl font-semibold text-emerald-600">{{ completed }}</span>
-                dari {{ steps.length }} tahap selesai
-            </p>
-        </div>
+```js
+import { encryptedMenus } from '@/utils/encryptedMenus'
+import { useAuthStore } from '@/stores/auth'
+import { defineStore } from 'pinia'
 
-        <ol class="mt-8 grid grid-cols-1 gap-y-10 lg:auto-rows-fr lg:grid-cols-4">
-            <li v-for="(step, i) in steps" :key="step.name"
-                class="relative flex gap-4 lg:flex-col lg:items-center lg:gap-3 lg:text-center"
-                :class="i > 3 && ['lg:row-start-2', bottomColumns[i - 4]]">
+export const useMenuStore = defineStore('menus', {
+    state: () => ({
+        menus: [],
+        latest_update: null
+    }),
 
-                <!-- Garis mobile (vertikal) -->
-                <span v-if="i < steps.length - 1" aria-hidden="true"
-                    class="absolute left-7 top-7 h-[calc(100%+2.5rem)] border-l-2 lg:hidden"
-                    :class="lineClass(step)"></span>
+    getters: {
+        visibleMenus: (state) => {
+            const authStore = useAuthStore()
+            const groupName = authStore.group_user?.namagroupuser ?? ''
+            const isCM = groupName.trim().toUpperCase().startsWith('CM')
 
-                <!-- Garis desktop: 1 ke 4 ke kanan, 5 ke 8 ke kiri -->
-                <span v-if="i < 3" aria-hidden="true"
-                    class="absolute left-1/2 top-7 hidden w-full border-t-2 lg:block"
-                    :class="lineClass(step)"></span>
-                <span v-if="i === 3" aria-hidden="true"
-                    class="absolute left-1/2 top-7 hidden h-[calc(100%+2.5rem)] w-1/2 rounded-r-3xl border-y-2 border-r-2 lg:block"
-                    :class="lineClass(step)"></span>
-                <span v-if="i > 3 && i < 7" aria-hidden="true"
-                    class="absolute right-1/2 top-7 hidden w-full border-t-2 lg:block"
-                    :class="lineClass(step)"></span>
+            const shown = state.menus.filter(menu => menu.is_show === 1)
+            if (!isCM) return shown
 
-                <!-- Lingkaran dengan cincin persentase -->
-                <div class="relative z-10 grid h-14 w-14 shrink-0 place-items-center rounded-full p-1"
-                    :style="{ background: `conic-gradient(#10b981 ${percent(step)}%, #e2e8f0 0)` }">
-                    <div class="grid h-full w-full place-items-center rounded-full text-lg font-semibold"
-                        :class="percent(step) >= 100 ? 'bg-emerald-500 text-white' : 'bg-white text-slate-700'">
-                        <CheckIcon v-if="percent(step) >= 100" class="h-6 w-6" />
-                        <span v-else>{{ i + 1 }}</span>
-                    </div>
-                </div>
+            // ambil menu internal = 0 beserta induknya
+            const byId = new Map(shown.map(menu => [menu.id, menu]))
+            const keep = new Set()
 
-                <div class="min-w-0 px-2" :aria-current="i === currentIndex ? 'step' : undefined">
-                    <h3 class="font-semibold text-slate-800">{{ i + 1 }}. {{ step.name }}</h3>
-                    <p class="text-2xl font-semibold tabular-nums"
-                        :class="percent(step) >= 100 ? 'text-emerald-600' : percent(step) > 0 ? 'text-amber-600' : 'text-slate-400'">
-                        {{ formatPercent(step) }}
-                    </p>
-                    <p v-if="step.total > 1" class="text-sm text-slate-500 tabular-nums">{{ step.done }} / {{ step.total }}</p>
-                    <p v-if="step.date" class="text-sm text-slate-500">{{ step.date }}</p>
-                    <span v-if="i === currentIndex"
-                        class="mt-1 inline-block rounded-full bg-amber-100 px-3 py-0.5 text-xs font-medium text-amber-800">
-                        Sedang berjalan
-                    </span>
-                </div>
-            </li>
-        </ol>
-    </div>
-</template>
+            shown
+                .filter(menu => String(menu.internal) === '0')
+                .forEach(menu => {
+                    for (let item = menu; item; item = byId.get(item.parent_id)) {
+                        keep.add(item.id)
+                    }
+                })
 
-<script setup>
-import { decrypt } from "@/utils/crypto";
-import { ref, computed, onMounted } from "vue";
-import { useRouter, useRoute } from "vue-router";
-import { useLoadingStore } from "@/stores/loading";
-import { ArrowLeftStartOnRectangleIcon, CheckIcon } from "@heroicons/vue/24/outline";
+            return shown.filter(menu => keep.has(menu.id))
+        },
 
-import UiButton from "@/components/ui/UiButton.vue"
-import UiTitle from "@/components/ui/UiTitle.vue"
+        rootMenus() {
+            return this.visibleMenus
+                .filter(menu => menu.parent_id === null)
+                .sort((a, b) => a.weight - b.weight)
+        },
 
-import api from "@/services/api";
-
-const loading = useLoadingStore();
-const router = useRouter();
-const route = useRoute();
-const header = ref({});
-const steps = ref([]);
-
-const encryptedKK = route.params.kk;
-const decodedKK = decodeURIComponent(encryptedKK);
-const kk = decrypt(decodedKK);
-
-const bottomColumns = ["lg:col-start-4", "lg:col-start-3", "lg:col-start-2", "lg:col-start-1"];
-
-const percent = (step) => (step.total ? Math.min((step.done / step.total) * 100, 100) : 0);
-const formatPercent = (step) => `${Number(percent(step).toFixed(2))}%`;
-const lineClass = (step) => (percent(step) >= 100 ? "border-emerald-500" : "border-dashed border-slate-300");
-const completed = computed(() => steps.value.filter((step) => percent(step) >= 100).length);
-const currentIndex = computed(() => steps.value.findIndex((step) => percent(step) < 100));
-
-const loadData = async () => {
-    try {
-        loading.show();
-        // TODO: ganti data contoh di bawah dengan API progress
-        // const endpoint = `/api/v1/...?kk=${kk}`;
-        // const { data } = await api.get(endpoint);
-
-        header.value = {
-            supplier: "PT. Kemilau Ungaran Sukses Embro",
-            kk: "AD40001020",
-            kp: "120000001020",
-        };
-        steps.value = [
-            { name: "Upload KK", done: 1, total: 1 },
-            { name: "Approval Tier3", done: 1, total: 1 },
-            { name: "Send Material", done: 10, total: 15, date: "28-08-2026" },
-            { name: "Material Receiving", done: 10, total: 15 },
-            { name: "Material Loading", done: 10, total: 15, date: "28-08-2026" },
-            { name: "Material Finishing", done: 3, total: 15 },
-            { name: "Material Shipment", done: 0, total: 15 },
-            { name: "Factory Receive", done: 0, total: 15 },
-        ];
-    } catch (err) {
-        if (err?.response?.status === 401) {
-            router.push("/login");
+        childrenOf() {
+            return (parentId) => this.visibleMenus
+                .filter(menu => menu.parent_id === parentId)
+                .sort((a, b) => a.weight - b.weight)
         }
-    } finally {
-        loading.hide();
-    }
-};
+    },
 
-onMounted(() => {
-    loadData();
-});
-</script>
+    actions: {
+        setMenus(menus, latest_update) {
+            this.menus = menus ?? []
+            this.latest_update = latest_update ?? null
+        },
+
+        clearMenus() {
+            this.menus = []
+            this.latest_update = null
+        }
+    },
+
+    // persist: true
+    persist: {
+        storage: encryptedMenus
+    }
+})
+```
