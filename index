@@ -1,6 +1,3 @@
-Hanya **`menus.js`** yang berubah:
-
-```js
 import { encryptedMenus } from '@/utils/encryptedMenus'
 import { useAuthStore } from '@/stores/auth'
 import { defineStore } from 'pinia'
@@ -20,10 +17,15 @@ export const useMenuStore = defineStore('menus', {
             const shown = state.menus.filter(menu => menu.is_show === 1)
             if (!isCM) return shown
 
-            // ambil menu internal = 0 beserta induknya
+            // menu utama selalu tampil
             const byId = new Map(shown.map(menu => [menu.id, menu]))
-            const keep = new Set()
+            const keep = new Set(
+                shown
+                    .filter(menu => menu.parent_id === null)
+                    .map(menu => menu.id)
+            )
 
+            // tambah menu internal = 0 beserta induknya
             shown
                 .filter(menu => String(menu.internal) === '0')
                 .forEach(menu => {
@@ -65,4 +67,3 @@ export const useMenuStore = defineStore('menus', {
         storage: encryptedMenus
     }
 })
-```
