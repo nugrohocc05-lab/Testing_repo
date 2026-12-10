@@ -71,31 +71,67 @@
 </template>
 
 <script setup>
-import { ref, computed } from "vue";
-import { useRouter } from "vue-router";
+import { decrypt } from "@/utils/crypto";
+import { ref, computed, onMounted } from "vue";
+import { useRouter, useRoute } from "vue-router";
+import { useLoadingStore } from "@/stores/loading";
 import { ArrowLeftStartOnRectangleIcon, CheckIcon } from "@heroicons/vue/24/outline";
-import UiButton from "@/components/ui/UiButton.vue";
-import UiTitle from "@/components/ui/UiTitle.vue";
 
+import UiButton from "@/components/ui/UiButton.vue"
+import UiTitle from "@/components/ui/UiTitle.vue"
+
+import api from "@/services/api";
+
+const loading = useLoadingStore();
 const router = useRouter();
+const route = useRoute();
+const header = ref({});
+const steps = ref([]);
+
+const encryptedKK = route.params.kk;
+const decodedKK = decodeURIComponent(encryptedKK);
+const kk = decrypt(decodedKK);
+
 const bottomColumns = ["lg:col-start-4", "lg:col-start-3", "lg:col-start-2", "lg:col-start-1"];
 
-// DATA CONTOH sesuai gambar. Ganti dengan hasil API progress Anda.
-const header = ref({ supplier: "PT. Kemilau Ungaran Sukses Embro", kk: "AD40001020", kp: "120000001020" });
-const steps = ref([
-    { name: "Upload KK", done: 1, total: 1 },
-    { name: "Approval Tier3", done: 1, total: 1 },
-    { name: "Send Material", done: 10, total: 15, date: "28-08-2026" },
-    { name: "Material Receiving", done: 10, total: 15 },
-    { name: "Material Loading", done: 10, total: 15, date: "28-08-2026" },
-    { name: "Material Finishing", done: 3, total: 15 },
-    { name: "Material Shipment", done: 0, total: 15 },
-    { name: "Factory Receive", done: 0, total: 15 },
-]);
+const percent = (step) => (step.total ? Math.min((step.done / step.total) * 100, 100) : 0);
+const formatPercent = (step) => `${Number(percent(step).toFixed(2))}%`;
+const lineClass = (step) => (percent(step) >= 100 ? "border-emerald-500" : "border-dashed border-slate-300");
+const completed = computed(() => steps.value.filter((step) => percent(step) >= 100).length);
+const currentIndex = computed(() => steps.value.findIndex((step) => percent(step) < 100));
 
-const percent = (s) => (s.total ? Math.min((s.done / s.total) * 100, 100) : 0);
-const formatPercent = (s) => `${Number(percent(s).toFixed(2))}%`;
-const lineClass = (s) => (percent(s) >= 100 ? "border-emerald-500" : "border-dashed border-slate-300");
-const completed = computed(() => steps.value.filter((s) => percent(s) >= 100).length);
-const currentIndex = computed(() => steps.value.findIndex((s) => percent(s) < 100));
+const loadData = async () => {
+    try {
+        loading.show();
+        // TODO: ganti data contoh di bawah dengan API progress
+        // const endpoint = `/api/v1/...?kk=${kk}`;
+        // const { data } = await api.get(endpoint);
+
+        header.value = {
+            supplier: "PT. Kemilau Ungaran Sukses Embro",
+            kk: "AD40001020",
+            kp: "120000001020",
+        };
+        steps.value = [
+            { name: "Upload KK", done: 1, total: 1 },
+            { name: "Approval Tier3", done: 1, total: 1 },
+            { name: "Send Material", done: 10, total: 15, date: "28-08-2026" },
+            { name: "Material Receiving", done: 10, total: 15 },
+            { name: "Material Loading", done: 10, total: 15, date: "28-08-2026" },
+            { name: "Material Finishing", done: 3, total: 15 },
+            { name: "Material Shipment", done: 0, total: 15 },
+            { name: "Factory Receive", done: 0, total: 15 },
+        ];
+    } catch (err) {
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
+    } finally {
+        loading.hide();
+    }
+};
+
+onMounted(() => {
+    loadData();
+});
 </script>
