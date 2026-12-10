@@ -1,161 +1,83 @@
 <template>
     <div class="px-6 pb-8">
-        <!-- Detail Progress -->
-        <template v-if="selected">
-            <UiTitle :is-back="true" align="center" title="General Artwork Report - Progress Status KP">
-                <template #action-left>
-                    <UiButton variant="teritary" @click="selected = null">
-                        <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
-                        <span class="text-xl ml-1">Back</span>
-                    </UiButton>
-                </template>
-            </UiTitle>
+        <UiTitle :is-back="true" align="center" title="General Artwork Report - Progress Status KP">
+            <template #action-left>
+                <UiButton variant="teritary" @click="router.back()">
+                    <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
+                    <span class="text-xl ml-1">Back</span>
+                </UiButton>
+            </template>
+        </UiTitle>
 
-            <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 py-4">
-                <div>
-                    <h2 class="text-xl font-semibold text-slate-800">{{ header.supplier }}</h2>
-                    <p class="text-sm text-slate-500 tabular-nums">{{ header.kk }}</p>
-                    <p class="text-sm text-slate-500 tabular-nums">{{ header.kp }}</p>
+        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 py-4">
+            <div>
+                <h2 class="text-xl font-semibold text-slate-800">{{ header.supplier }}</h2>
+                <p class="text-sm text-slate-500 tabular-nums">{{ header.kk }}</p>
+                <p class="text-sm text-slate-500 tabular-nums">{{ header.kp }}</p>
+            </div>
+            <p class="text-sm text-slate-600">
+                <span class="text-2xl font-semibold text-emerald-600">{{ completed }}</span>
+                dari {{ steps.length }} tahap selesai
+            </p>
+        </div>
+
+        <ol class="mt-8 grid grid-cols-1 gap-y-10 lg:auto-rows-fr lg:grid-cols-4">
+            <li v-for="(step, i) in steps" :key="step.name"
+                class="relative flex gap-4 lg:flex-col lg:items-center lg:gap-3 lg:text-center"
+                :class="i > 3 && ['lg:row-start-2', bottomColumns[i - 4]]">
+
+                <!-- Garis mobile (vertikal) -->
+                <span v-if="i < steps.length - 1" aria-hidden="true"
+                    class="absolute left-7 top-7 h-[calc(100%+2.5rem)] border-l-2 lg:hidden"
+                    :class="lineClass(step)"></span>
+
+                <!-- Garis desktop: 1 ke 4 ke kanan, 5 ke 8 ke kiri -->
+                <span v-if="i < 3" aria-hidden="true"
+                    class="absolute left-1/2 top-7 hidden w-full border-t-2 lg:block"
+                    :class="lineClass(step)"></span>
+                <span v-if="i === 3" aria-hidden="true"
+                    class="absolute left-1/2 top-7 hidden h-[calc(100%+2.5rem)] w-1/2 rounded-r-3xl border-y-2 border-r-2 lg:block"
+                    :class="lineClass(step)"></span>
+                <span v-if="i > 3 && i < 7" aria-hidden="true"
+                    class="absolute right-1/2 top-7 hidden w-full border-t-2 lg:block"
+                    :class="lineClass(step)"></span>
+
+                <!-- Lingkaran dengan cincin persentase -->
+                <div class="relative z-10 grid h-14 w-14 shrink-0 place-items-center rounded-full p-1"
+                    :style="{ background: `conic-gradient(#10b981 ${percent(step)}%, #e2e8f0 0)` }">
+                    <div class="grid h-full w-full place-items-center rounded-full text-lg font-semibold"
+                        :class="percent(step) >= 100 ? 'bg-emerald-500 text-white' : 'bg-white text-slate-700'">
+                        <CheckIcon v-if="percent(step) >= 100" class="h-6 w-6" />
+                        <span v-else>{{ i + 1 }}</span>
+                    </div>
                 </div>
-                <p class="text-sm text-slate-600">
-                    <span class="text-2xl font-semibold text-emerald-600">{{ completed }}</span>
-                    dari {{ steps.length }} tahap selesai
-                </p>
-            </div>
 
-            <ol class="mt-8 grid grid-cols-1 gap-y-10 lg:auto-rows-fr lg:grid-cols-4">
-                <li v-for="(step, i) in steps" :key="step.name"
-                    class="relative flex gap-4 lg:flex-col lg:items-center lg:gap-3 lg:text-center"
-                    :class="i > 3 && ['lg:row-start-2', bottomColumns[i - 4]]">
-
-                    <!-- Garis mobile (vertikal) -->
-                    <span v-if="i < steps.length - 1" aria-hidden="true"
-                        class="absolute left-7 top-7 h-[calc(100%+2.5rem)] border-l-2 lg:hidden"
-                        :class="lineClass(step)"></span>
-
-                    <!-- Garis desktop: 1 ke 4 ke kanan, 5 ke 8 ke kiri -->
-                    <span v-if="i < 3" aria-hidden="true"
-                        class="absolute left-1/2 top-7 hidden w-full border-t-2 lg:block"
-                        :class="lineClass(step)"></span>
-                    <span v-if="i === 3" aria-hidden="true"
-                        class="absolute left-1/2 top-7 hidden h-[calc(100%+2.5rem)] w-1/2 rounded-r-3xl border-y-2 border-r-2 lg:block"
-                        :class="lineClass(step)"></span>
-                    <span v-if="i > 3 && i < 7" aria-hidden="true"
-                        class="absolute right-1/2 top-7 hidden w-full border-t-2 lg:block"
-                        :class="lineClass(step)"></span>
-
-                    <!-- Lingkaran dengan cincin persentase -->
-                    <div class="relative z-10 grid h-14 w-14 shrink-0 place-items-center rounded-full p-1"
-                        :style="{ background: `conic-gradient(#10b981 ${percent(step)}%, #e2e8f0 0)` }">
-                        <div class="grid h-full w-full place-items-center rounded-full text-lg font-semibold"
-                            :class="percent(step) >= 100 ? 'bg-emerald-500 text-white' : 'bg-white text-slate-700'">
-                            <CheckIcon v-if="percent(step) >= 100" class="h-6 w-6" />
-                            <span v-else>{{ i + 1 }}</span>
-                        </div>
-                    </div>
-
-                    <div class="min-w-0 px-2" :aria-current="i === currentIndex ? 'step' : undefined">
-                        <h3 class="font-semibold text-slate-800">{{ i + 1 }}. {{ step.name }}</h3>
-                        <p class="text-2xl font-semibold tabular-nums"
-                            :class="percent(step) >= 100 ? 'text-emerald-600' : percent(step) > 0 ? 'text-amber-600' : 'text-slate-400'">
-                            {{ formatPercent(step) }}
-                        </p>
-                        <p v-if="step.total > 1" class="text-sm text-slate-500 tabular-nums">{{ step.done }} / {{ step.total }}</p>
-                        <p v-if="step.date" class="text-sm text-slate-500">{{ step.date }}</p>
-                        <span v-if="i === currentIndex"
-                            class="mt-1 inline-block rounded-full bg-amber-100 px-3 py-0.5 text-xs font-medium text-amber-800">
-                            Sedang berjalan
-                        </span>
-                    </div>
-                </li>
-            </ol>
-        </template>
-
-        <!-- Daftar KP -->
-        <template v-else>
-            <UiTitle :is-back="true" align="center" title="General Artwork Report - Progress Status KP">
-                <template #action-left>
-                    <UiButton variant="teritary" @click="router.back()">
-                        <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
-                        <span class="text-xl ml-1">Back</span>
-                    </UiButton>
-                </template>
-            </UiTitle>
-
-            <div class="my-3 flex justify-end">
-                <UiInput v-model="searchKeyword" placeholder="Cari style, KP, atau PRO" class="w-full max-w-sm rounded-lg">
-                    <template #prefix>
-                        <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
-                    </template>
-                </UiInput>
-            </div>
-
-            <UiAgGrid class="my-zebra-grid" :rowData="rawData" :columnDefs="columnDefs"
-                :quickFilterText="searchKeyword" :defaultColDef="defaultColDef" />
-        </template>
+                <div class="min-w-0 px-2" :aria-current="i === currentIndex ? 'step' : undefined">
+                    <h3 class="font-semibold text-slate-800">{{ i + 1 }}. {{ step.name }}</h3>
+                    <p class="text-2xl font-semibold tabular-nums"
+                        :class="percent(step) >= 100 ? 'text-emerald-600' : percent(step) > 0 ? 'text-amber-600' : 'text-slate-400'">
+                        {{ formatPercent(step) }}
+                    </p>
+                    <p v-if="step.total > 1" class="text-sm text-slate-500 tabular-nums">{{ step.done }} / {{ step.total }}</p>
+                    <p v-if="step.date" class="text-sm text-slate-500">{{ step.date }}</p>
+                    <span v-if="i === currentIndex"
+                        class="mt-1 inline-block rounded-full bg-amber-100 px-3 py-0.5 text-xs font-medium text-amber-800">
+                        Sedang berjalan
+                    </span>
+                </div>
+            </li>
+        </ol>
     </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
-import { useRouter, useRoute } from "vue-router";
-import { MagnifyingGlassIcon, ArrowLeftStartOnRectangleIcon, CheckIcon } from "@heroicons/vue/24/outline";
-import { decrypt, encrypt } from "@/utils/crypto";
-import { useLoadingStore } from "@/stores/loading";
-import api from "@/services/api";
+import { ref, computed } from "vue";
+import { useRouter } from "vue-router";
+import { ArrowLeftStartOnRectangleIcon, CheckIcon } from "@heroicons/vue/24/outline";
 import UiButton from "@/components/ui/UiButton.vue";
-import UiInput from "@/components/ui/UiInput.vue";
 import UiTitle from "@/components/ui/UiTitle.vue";
-import UiAgGrid from "@/components/ui/UiAgGrid.vue";
 
-const loading = useLoadingStore();
 const router = useRouter();
-const route = useRoute();
-const rawData = ref([]);
-const searchKeyword = ref("");
-const selected = ref(null);
-const kk = decrypt(decodeURIComponent(route.params.kk));
-
-const defaultColDef = { sortable: true, filter: false, resizable: true };
-
-const openDetail = (name, row) => {
-    if (!router.hasRoute(name)) return console.warn(`Route "${name}" belum didaftarkan`);
-    router.push({ name, params: { kk: encodeURIComponent(encrypt(row.kk ?? kk)) } });
-};
-
-const detailColumn = (headerName, onOpen) => ({
-    headerName,
-    minWidth: 110,
-    sortable: false,
-    resizable: false,
-    cellRenderer: (params) =>
-        // AG Grid menerima elemen DOM dari cellRenderer berupa fungsi
-        {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.textContent = "Lihat";
-            button.setAttribute("aria-label", headerName);
-            button.className = "cursor-pointer font-medium text-amber-600 hover:text-amber-800 hover:underline";
-            button.addEventListener("click", () => onOpen(params.data));
-            return button;
-        },
-});
-
-const columnDefs = [
-    { headerName: "No", field: "no", width: 70, resizable: false },
-    { headerName: "Style", field: "purchaseorder.style.namastyle", minWidth: 140, flex: 1 },
-    { headerName: "KP", field: "purchaseorder.kpno", minWidth: 125, flex: 1 },
-    { headerName: "PRO", field: "purchaseorder.combine_pro", minWidth: 125, flex: 1 },
-    // TODO: ganti tiga field di bawah dengan nama field asli dari API
-    { headerName: "Qty", field: "orderallocation.qty", minWidth: 90 },
-    { headerName: "Progress", field: "progress", minWidth: 110 },
-    { headerName: "Status", field: "status", minWidth: 110 },
-    detailColumn("Detail Progress", (row) => (selected.value = row)),
-    detailColumn("Size Breakdown", (row) => openDetail("artwork-report-size", row)),
-    detailColumn("Delivery", (row) => openDetail("artwork-report-delivery", row)),
-];
-
-// ---- Detail Progress ----
 const bottomColumns = ["lg:col-start-4", "lg:col-start-3", "lg:col-start-2", "lg:col-start-1"];
 
 // DATA CONTOH sesuai gambar. Ganti dengan hasil API progress Anda.
@@ -176,19 +98,4 @@ const formatPercent = (s) => `${Number(percent(s).toFixed(2))}%`;
 const lineClass = (s) => (percent(s) >= 100 ? "border-emerald-500" : "border-dashed border-slate-300");
 const completed = computed(() => steps.value.filter((s) => percent(s) >= 100).length);
 const currentIndex = computed(() => steps.value.findIndex((s) => percent(s) < 100));
-
-const loadData = async () => {
-    try {
-        loading.show();
-        const { data } = await api.get("/api/v1/samplereference/getdetailkk", { params: { kk } });
-        rawData.value = (data?.data ?? []).map((item, index) => ({ ...item, no: index + 1 }));
-    } catch (err) {
-        if (err?.response?.status === 401) router.push("/login");
-        else console.error(err);
-    } finally {
-        loading.hide();
-    }
-};
-
-onMounted(loadData);
 </script>
