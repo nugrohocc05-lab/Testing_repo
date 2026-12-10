@@ -1,69 +1,93 @@
-import { encryptedMenus } from '@/utils/encryptedMenus'
-import { useAuthStore } from '@/stores/auth'
-import { defineStore } from 'pinia'
+function index()
+{
+    preconnect(session('db'));
 
-export const useMenuStore = defineStore('menus', {
-    state: () => ({
-        menus: [],
-        latest_update: null
-    }),
+    $access = $this->getAccess();
 
-    getters: {
-        visibleMenus: (state) => {
-            const authStore = useAuthStore()
-            const groupName = authStore.group_user?.namagroupuser ?? ''
-            const isCM = groupName.trim().toUpperCase().startsWith('CM')
-
-            const shown = state.menus.filter(menu => menu.is_show === 1)
-            if (!isCM) return shown
-
-            // menu utama selalu tampil
-            const byId = new Map(shown.map(menu => [menu.id, menu]))
-            const keep = new Set(
-                shown
-                    .filter(menu => menu.parent_id === null)
-                    .map(menu => menu.id)
-            )
-
-            // tambah menu internal = 0 beserta induknya
-            shown
-                .filter(menu => String(menu.internal) === '0')
-                .forEach(menu => {
-                    for (let item = menu; item; item = byId.get(item.parent_id)) {
-                        keep.add(item.id)
-                    }
-                })
-
-            return shown.filter(menu => keep.has(menu.id))
-        },
-
-        rootMenus() {
-            return this.visibleMenus
-                .filter(menu => menu.parent_id === null)
-                .sort((a, b) => a.weight - b.weight)
-        },
-
-        childrenOf() {
-            return (parentId) => this.visibleMenus
-                .filter(menu => menu.parent_id === parentId)
-                .sort((a, b) => a.weight - b.weight)
-        }
-    },
-
-    actions: {
-        setMenus(menus, latest_update) {
-            this.menus = menus ?? []
-            this.latest_update = latest_update ?? null
-        },
-
-        clearMenus() {
-            this.menus = []
-            this.latest_update = null
-        }
-    },
-
-    // persist: true
-    persist: {
-        storage: encryptedMenus
+    if (!str_contains($access, 'intellocut_layerman')) {
+        return redirect(route('home'));
     }
-})
+
+    $table = session('layerman_table');
+
+    if (!$table) {
+        return redirect()->route('intellocutlayerman_select_table');
+    }
+
+    $tableName = MasterIntellocutTable::where('id', $table)->value('nmtable');
+
+    $sd     = (new IntellocutShellDetail())->getTable();
+    $sh     = (new IntellocutShellHeader())->getTable();
+    $hd     = (new IntellocutHeader())->getTable();
+    $detail = (new IntellocutDetail())->getTable();
+    $lay    = (new IntellocutLayerman())->getTable();
+    $style  = (new MasterIntellocutStyle())->getTable();
+    $shell  = (new MasterIntellocutShell())->getTable();
+    $size   = (new MasterIntellocutSize())->getTable();
+    $color  = (new MasterIntellocutColor())->getTable();
+
+    $rows = DB::table("$sd as sd")
+        ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
+        ->join("$hd as h", 'h.id', '=', 'sh.idheader')
+        ->leftJoin("$style as st", 'st.idstyle', '=', 'h.idstyle')
+        ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
+        ->leftJoin("$size as sz", 'sz.id', '=', 'sd.idsize')
+        ->leftJoin("$lay as l", function ($join) {
+            $join->on('l.idheader', '=', 'sh.idheader')
+                ->on('l.idtable', '=', 'sd.idtable')
+                ->on('l.lay', '=', 'sd.lay')
+                ->on('l.idshell', '=', 'sd.idshell');
+        })
+        ->where('sd.idtable', $table)
+        // sembunyikan lay yang sudah selesai
+        ->where(function ($q) {
+            $q->whereNull('l.status')->orWhere('l.status', '<>', 'completed');
+        })
+        // 1 baris = 1 part + 1 lay
+        ->groupBy(
+            'h.id', 'h.order_number', 'h.created_at', 'st.nmstyle',
+            'sd.idshellheader', 'sd.lay', 'sd.idshell', 'ms.nmshell',
+            'l.status', 'l.actual_plies'
+        )
+        // BARU: order dengan assign terakhir paling lama di atas, tanpa assign_at di paling bawah
+        ->orderByRaw('order_assigned_at IS NULL')
+        ->orderBy('order_assigned_at')
+        ->orderBy('h.id')
+        ->orderBy('sd.lay')
+        ->orderBy('sd.idshell')
+        ->selectRaw("
+            (SELECT MAX(x.assign_at)
+               FROM $sd x
+               JOIN $sh xh ON xh.id = x.idshellheader
+              WHERE xh.idheader = h.id AND x.idtable = ?) as order_assigned_at,
+            h.id                    as idheader,
+            h.order_number,
+            h.created_at,
+            COALESCE(st.nmstyle, h.idstyle) as style_name,
+            COALESCE(ms.nmshell, sd.idshell) as shell_name,
+            sd.idshellheader,
+            sd.lay,
+            sd.idshell,
+            MIN(sd.id)              as id,
+            GROUP_CONCAT(DISTINCT sd.`group` ORDER BY sd.`group` SEPARATOR ',') as grp,
+            MAX(sd.marker)          as marker,
+            MAX(sd.marker_length)   as marker_length,
+            MAX(sd.marker_length_inch)   as marker_length_inch,
+            MAX(sd.width)           as width,
+            MAX(sd.width_inch)      as width_inch,
+            MAX(sd.plies)           as plies,
+            COALESCE(l.status, 'not_started') as layerman_status,
+            COALESCE(l.actual_plies, 0)       as layerman_plies,
+            GROUP_CONCAT(CONCAT(sd.ratio, '-', COALESCE(sz.nmsize, sd.idsize)) ORDER BY sd.id SEPARATOR ' | ') as ratio_text,
+            (SELECT GROUP_CONCAT(DISTINCT c.nmcolor SEPARATOR ', ')
+               FROM $detail d
+               JOIN $color c ON c.id = d.idcolor
+              WHERE d.idheader = h.id AND d.idshell = sd.idshell) as color_name
+        ", [$table]) // BARU: nilai untuk tanda ? di subquery order_assigned_at
+        ->get();
+
+    $orders       = $rows->groupBy('idheader');
+    $hasActiveLay = $rows->isNotEmpty();
+
+    return view('cutting::intellocutlayerman.index', compact('orders', 'access', 'hasActiveLay', 'tableName'));
+}
