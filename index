@@ -49,10 +49,13 @@ function index()
             'sd.idshellheader', 'sd.lay', 'sd.idshell', 'ms.nmshell',
             'l.status', 'l.actual_plies'
         )
-        // BARU: order dengan assign terakhir paling lama di atas, tanpa assign_at di paling bawah
+        // BARU: urutan order, assign terakhir paling lama di atas, tanpa assign_at di paling bawah
         ->orderByRaw('order_assigned_at IS NULL')
         ->orderBy('order_assigned_at')
         ->orderBy('h.id')
+        // BARU: urutan lay di dalam order, menurut waktu assign lay itu sendiri
+        ->orderByRaw('lay_assigned_at IS NULL')
+        ->orderBy('lay_assigned_at')
         ->orderBy('sd.lay')
         ->orderBy('sd.idshell')
         ->selectRaw("
@@ -76,6 +79,7 @@ function index()
             MAX(sd.width)           as width,
             MAX(sd.width_inch)      as width_inch,
             MAX(sd.plies)           as plies,
+            MAX(sd.assign_at)       as lay_assigned_at,
             COALESCE(l.status, 'not_started') as layerman_status,
             COALESCE(l.actual_plies, 0)       as layerman_plies,
             GROUP_CONCAT(CONCAT(sd.ratio, '-', COALESCE(sz.nmsize, sd.idsize)) ORDER BY sd.id SEPARATOR ' | ') as ratio_text,
