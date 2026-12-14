@@ -1,6 +1,6 @@
 <template>
     <div class="px-6 pb-8">
-        <UiTitle :is-back="true" align="center" title="General Artwork Report - Progress Status KP">
+        <UiTitle align="center" title="General Artwork Report - Delivery Panel Total">
             <template #action-left>
                 <UiButton variant="teritary" @click="router.back()">
                     <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
@@ -9,130 +9,227 @@
             </template>
         </UiTitle>
 
-        <UiCard class="mt-10 text-xs md:text-lg">
-            <UiGrid cols="3" gap="xs">
-                <div><span class="label">Factory</span> : {{ header.factory }}</div>
-                <div><span class="label">PRO</span> : {{ header.pro }}</div>
-                <div><span class="label">KPNO</span> : {{ header.kp }}</div>
-            </UiGrid>
-        </UiCard>
-
-        <div class="flex flex-wrap items-end justify-center gap-3 border-b border-slate-200 py-4 mt-10">
-            <p class="text-sm text-slate-600">
-                <span class="text-2xl font-semibold text-emerald-600">{{ completed }}</span>
-                out of {{ steps.length }} stages completed
-            </p>
+        <!-- Filter Panel (difilter di FE) -->
+        <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div class="w-full sm:w-72">
+                <label for="panel" class="mb-1 block text-sm font-semibold text-slate-700">Panel</label>
+                <select id="panel" v-model="selectedPanel"
+                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option v-for="item in panels" :key="item.panel" :value="item.panel">
+                        {{ item.panel }}
+                    </option>
+                </select>
+            </div>
+            <UiButton variant="warning" class="w-full sm:w-auto" @click="resetFilter">Reset</UiButton>
         </div>
 
-        <ol class="mt-8 grid grid-cols-1 gap-y-10 lg:auto-rows-fr lg:grid-cols-4">
-            <li v-for="(step, i) in steps" :key="step.step"
-                class="relative flex gap-4 lg:flex-col lg:items-center lg:gap-3 lg:text-center"
-                :class="i > 3 && ['lg:row-start-2', bottomColumns[i - 4]]">
+        <UiCard v-for="section in sections" :key="section.key" class="mt-5">
+            <div class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <h2 class="text-base font-semibold text-slate-700">{{ section.title }}</h2>
 
-                <!-- Garis mobile (vertikal) -->
-                <span v-if="i < steps.length - 1" aria-hidden="true"
-                    class="absolute left-7 top-7 h-[calc(100%+2.5rem)] border-l-2 lg:hidden"
-                    :class="lineClass(step)"></span>
+                <div class="flex items-center justify-end gap-2">
+                    <UiTooltip content="PDF" position="bottom">
+                        <UiButton variant="teritary" class="shrink-0" aria-label="Export PDF"
+                            @click="onExportPdf(section)">
+                            <i class="fa-regular fa-file-pdf text-2xl"></i>
+                        </UiButton>
+                    </UiTooltip>
 
-                <!-- Garis desktop: 1 ke 4 ke kanan, 5 ke 8 ke kiri -->
-                <span v-if="i < 3" aria-hidden="true"
-                    class="absolute left-1/2 top-7 hidden w-full border-t-2 lg:block"
-                    :class="lineClass(step)"></span>
-                <span v-if="i === 3" aria-hidden="true"
-                    class="absolute left-1/2 top-7 hidden h-[calc(100%+2.5rem)] w-1/2 rounded-r-3xl border-y-2 border-r-2 lg:block"
-                    :class="lineClass(step)"></span>
-                <span v-if="i > 3 && i < 7" aria-hidden="true"
-                    class="absolute right-1/2 top-7 hidden w-full border-t-2 lg:block"
-                    :class="lineClass(step)"></span>
+                    <UiTooltip content="Excel" position="bottom">
+                        <UiButton variant="teritary" class="shrink-0" aria-label="Export Excel"
+                            @click="onExportExcel(section)">
+                            <i class="fa-regular fa-file-excel text-2xl"></i>
+                        </UiButton>
+                    </UiTooltip>
 
-                <!-- Lingkaran dengan cincin persentase -->
-                <div class="relative z-10 grid h-14 w-14 shrink-0 place-items-center rounded-full p-1"
-                    :style="{ background: `conic-gradient(#10b981 ${percent(step)}%, #e2e8f0 0)` }">
-                    <div class="grid h-full w-full place-items-center rounded-full text-lg font-semibold"
-                        :class="step.completed ? 'bg-emerald-500 text-white' : 'bg-white text-slate-700'">
-                        <CheckIcon v-if="step.completed" class="h-6 w-6" />
-                        <span v-else>{{ step.step }}</span>
+                    <div class="w-full sm:w-52">
+                        <UiInput v-model="search[section.key]" placeholder="Search" class="w-full rounded-lg">
+                            <template #prefix>
+                                <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
+                            </template>
+                        </UiInput>
                     </div>
                 </div>
+            </div>
 
-                <div class="min-w-0 px-2" :aria-current="i === currentIndex ? 'step' : undefined">
-                    <h3 class="font-semibold text-slate-800">{{ step.step }}. {{ step.name }}</h3>
-                    <p class="text-2xl font-semibold tabular-nums"
-                        :class="step.completed ? 'text-emerald-600' : percent(step) > 0 ? 'text-amber-600' : 'text-slate-400'">
-                        {{ formatPercent(step) }}
-                    </p>
-                    <p v-if="step.qty_order != null" class="text-sm text-slate-500 tabular-nums">
-                        {{ step.qty }} / {{ step.qty_order }}
-                    </p>
-                    <p v-if="step.date" class="text-sm text-slate-500">{{ step.date }}</p>
-                </div>
-            </li>
-        </ol>
+            <UiAgGrid
+                :rowData="section.rows"
+                :pinnedBottomRowData="section.footer"
+                :columnDefs="columnDefs"
+                :defaultColDef="defaultColDef"
+                :quickFilterText="search[section.key]"
+                :headerHeight="35"
+                :groupHeaderHeight="35"
+                :emptyBodyHeight="100"
+                class="my-zebra-grid"
+                @grid-ready="(params) => onGridReady(section.key, params)"
+            />
+        </UiCard>
     </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { useRouter, useRoute } from "vue-router";
-import { ArrowLeftStartOnRectangleIcon, CheckIcon } from "@heroicons/vue/24/outline";
+import { MagnifyingGlassIcon, ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/outline";
 
-import { decrypt } from "@/utils/crypto";
 import { useLoadingStore } from "@/stores/loading";
+import { decrypt } from "@/utils/crypto";
+import { getCurrentDateTime } from "@/utils/date";
+import { exportToPdf } from "@/utils/pdfExporter";
+import { exportToExcel } from "@/utils/excelExporter";
 import api from "@/services/api";
 
 import UiButton from "@/components/ui/UiButton.vue";
+import UiInput from "@/components/ui/UiInput.vue";
 import UiTitle from "@/components/ui/UiTitle.vue";
 import UiCard from "@/components/ui/UiCard.vue";
-import UiGrid from "@/components/ui/UiGrid.vue";
+import UiTooltip from "@/components/ui/UiTooltip.vue";
+import UiAgGrid from "@/components/ui/UiAgGrid.vue";
 
 const loading = useLoadingStore();
 const router = useRouter();
 const route = useRoute();
-const header = ref({});
-const steps = ref([]);
 
-const kp = decrypt(decodeURIComponent(route.params.kk));
+const decryptParam = (value) => decrypt(decodeURIComponent(value));
+const factory = decryptParam(route.params.factory);
+const kp = decryptParam(route.params.kp);
+const pro = decryptParam(route.params.pro);
 
-const bottomColumns = ["lg:col-start-4", "lg:col-start-3", "lg:col-start-2", "lg:col-start-1"];
+const panels = ref([]);
+const sizes = ref([]);
+const qtyOrder = ref({ sizes: {}, total: 0 });
+const selectedPanel = ref("");
+const search = reactive({ sent_to_t3: "", receive_from_t3: "" });
+const gridApis = {};
 
-const percent = (step) => Math.min(Number(step.percent) || 0, 100);
-const formatPercent = (step) => `${Number(percent(step).toFixed(2))}%`;
-const lineClass = (step) => (step.completed ? "border-emerald-500" : "border-dashed border-slate-300");
-const completed = computed(() => steps.value.filter((step) => step.completed).length);
-const currentIndex = computed(() => steps.value.findIndex((step) => !step.completed));
+const defaultColDef = { sortable: true, resizable: true, filter: false };
 
-// "2027-09-23" -> "23-09-2027"
-const formatDate = (date) => (date ? date.split("-").reverse().join("-") : null);
+// { sizes: {42: 1}, total: 1 } -> { size_42: 1, total: 1 }
+const flatten = (item = {}) => ({
+    ...Object.fromEntries(sizes.value.map((s) => [`size_${s}`, Number(item.sizes?.[s]) || 0])),
+    total: Number(item.total) || 0,
+});
+
+const sections = computed(() => {
+    const panel = panels.value.find((p) => p.panel === selectedPanel.value);
+
+    return [
+        { key: "sent_to_t3", title: "Sent to T3" },
+        { key: "receive_from_t3", title: "Receive from T3" },
+    ].map((section) => {
+        const source = panel?.[section.key];
+
+        return {
+            ...section,
+            rows: (source?.rows ?? []).map((row) => ({
+                no: row.no,
+                style: row.style,
+                kp: row.kp,
+                pro: row.pro,
+                date: row.date,
+                ...flatten(row),
+            })),
+            footer: panel
+                ? [
+                      { no: "Total", ...flatten(source?.total) },
+                      { no: "Qty Order", ...flatten(qtyOrder.value) },
+                  ]
+                : [],
+        };
+    });
+});
+
+const columnDefs = computed(() => [
+    {
+        headerName: "No",
+        field: "no",
+        width: 70,
+        // Baris footer: label melebar dari No sampai Date
+        colSpan: (p) => (p.node.rowPinned ? 5 : 1),
+        cellStyle: (p) =>
+            p.node.rowPinned ? { textAlign: "right", fontWeight: 700 } : { textAlign: "left", fontWeight: 400 },
+    },
+    { headerName: "Style", field: "style", minWidth: 160 },
+    { headerName: "KP", field: "kp", minWidth: 130 },
+    { headerName: "PRO", field: "pro", minWidth: 140 },
+    { headerName: "Date", field: "date", minWidth: 110 },
+    {
+        headerName: "Size",
+        marryChildren: true,
+        children: sizes.value.map((size) => ({
+            headerName: size,
+            field: `size_${size}`,
+            width: 75,
+            cellStyle: (p) => ({ fontWeight: p.node.rowPinned ? 700 : 400 }),
+        })),
+    },
+    {
+        headerName: "Total",
+        field: "total",
+        width: 90,
+        cellStyle: (p) => ({ fontWeight: p.node.rowPinned ? 700 : 400 }),
+    },
+]);
+
+const onGridReady = (key, params) => {
+    gridApis[key] = params.api;
+};
+
+const getExportOptions = (section) => {
+    const columns = columnDefs.value.flatMap((col) =>
+        col.children
+            ? col.children.map((c) => ({ header: c.headerName, field: c.field, group: col.headerName }))
+            : [{ header: col.headerName, field: col.field, group: "" }]
+    );
+    const { datetime } = getCurrentDateTime("-", ":");
+
+    return {
+        title: `${section.title} - ${selectedPanel.value} ${datetime}`,
+        fileName: `${section.key}-${selectedPanel.value}-${datetime}`.replace(/[ :]/g, "_"),
+        headers: columns.map((c) => c.header),
+        fields: columns.map((c) => c.field),
+        groups: columns.map((c) => c.group),
+        gridData: { value: gridApis[section.key] },
+    };
+};
+
+const onExportExcel = (section) => {
+    if (!gridApis[section.key]) return;
+    const options = getExportOptions(section);
+
+    exportToExcel({ ...options, fileName: `${options.fileName}.xlsx`, sheetName: section.title });
+};
+
+const onExportPdf = (section) => {
+    if (!gridApis[section.key]) return;
+
+    exportToPdf({ ...getExportOptions(section), orientation: "l" });
+};
+
+const resetFilter = () => {
+    selectedPanel.value = panels.value[0]?.panel ?? "";
+    search.sent_to_t3 = "";
+    search.receive_from_t3 = "";
+};
 
 const loadData = async () => {
     try {
         loading.show();
 
-        const { data: res } = await api.get("/api/v1/artwork-report/getdataprogress", {
-            params: {
-                factory: route.query.factory,
-                kp,
-                pro: route.query.pro,
-            },
+        const { data: res } = await api.get("/api/v1/artwork-report/getdatapanel", {
+            params: { factory, kp, pro },
         });
 
-        if (!res.success) return;
+        if (!res?.success) return;
 
-        header.value = {
-            factory: res.meta.factory.name,
-            kp: res.meta.kp,
-            pro: res.meta.pro,
-        };
-        steps.value = res.data.map((item) => ({
-            ...item,
-            date: formatDate(item.date),
-        }));
+        sizes.value = res.meta?.sizes ?? [];
+        qtyOrder.value = res.meta?.qty_order ?? { sizes: {}, total: 0 };
+        panels.value = res.data ?? [];
+        resetFilter(); // default: panel pertama
     } catch (err) {
-        if (err?.response?.status === 401) {
-            router.push("/login");
-        } else {
-            console.error(err);
-        }
+        console.error("Failed Load Data:", err);
+        if (err?.response?.status === 401) router.push("/login");
     } finally {
         loading.hide();
     }
@@ -140,12 +237,3 @@ const loadData = async () => {
 
 onMounted(loadData);
 </script>
-
-<style scoped>
-.label {
-    white-space: nowrap;
-    display: inline-block;
-    width: 120px;
-    font-weight: 600;
-}
-</style>
