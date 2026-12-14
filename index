@@ -1,97 +1,151 @@
-function index()
-{
-    preconnect(session('db'));
+<template>
+    <div class="px-6 pb-8">
+        <UiTitle :is-back="true" align="center" title="General Artwork Report - Progress Status KP">
+            <template #action-left>
+                <UiButton variant="teritary" @click="router.back()">
+                    <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
+                    <span class="text-xl ml-1">Back</span>
+                </UiButton>
+            </template>
+        </UiTitle>
 
-    $access = $this->getAccess();
+        <UiCard class="mt-10 text-xs md:text-lg">
+            <UiGrid cols="3" gap="xs">
+                <div><span class="label">Factory</span> : {{ header.factory }}</div>
+                <div><span class="label">PRO</span> : {{ header.pro }}</div>
+                <div><span class="label">KPNO</span> : {{ header.kp }}</div>
+            </UiGrid>
+        </UiCard>
 
-    if (!str_contains($access, 'intellocut_layerman')) {
-        return redirect(route('home'));
+        <div class="flex flex-wrap items-end justify-center gap-3 border-b border-slate-200 py-4 mt-10">
+            <p class="text-sm text-slate-600">
+                <span class="text-2xl font-semibold text-emerald-600">{{ completed }}</span>
+                out of {{ steps.length }} stages completed
+            </p>
+        </div>
+
+        <ol class="mt-8 grid grid-cols-1 gap-y-10 lg:auto-rows-fr lg:grid-cols-4">
+            <li v-for="(step, i) in steps" :key="step.step"
+                class="relative flex gap-4 lg:flex-col lg:items-center lg:gap-3 lg:text-center"
+                :class="i > 3 && ['lg:row-start-2', bottomColumns[i - 4]]">
+
+                <!-- Garis mobile (vertikal) -->
+                <span v-if="i < steps.length - 1" aria-hidden="true"
+                    class="absolute left-7 top-7 h-[calc(100%+2.5rem)] border-l-2 lg:hidden"
+                    :class="lineClass(step)"></span>
+
+                <!-- Garis desktop: 1 ke 4 ke kanan, 5 ke 8 ke kiri -->
+                <span v-if="i < 3" aria-hidden="true"
+                    class="absolute left-1/2 top-7 hidden w-full border-t-2 lg:block"
+                    :class="lineClass(step)"></span>
+                <span v-if="i === 3" aria-hidden="true"
+                    class="absolute left-1/2 top-7 hidden h-[calc(100%+2.5rem)] w-1/2 rounded-r-3xl border-y-2 border-r-2 lg:block"
+                    :class="lineClass(step)"></span>
+                <span v-if="i > 3 && i < 7" aria-hidden="true"
+                    class="absolute right-1/2 top-7 hidden w-full border-t-2 lg:block"
+                    :class="lineClass(step)"></span>
+
+                <!-- Lingkaran dengan cincin persentase -->
+                <div class="relative z-10 grid h-14 w-14 shrink-0 place-items-center rounded-full p-1"
+                    :style="{ background: `conic-gradient(#10b981 ${percent(step)}%, #e2e8f0 0)` }">
+                    <div class="grid h-full w-full place-items-center rounded-full text-lg font-semibold"
+                        :class="step.completed ? 'bg-emerald-500 text-white' : 'bg-white text-slate-700'">
+                        <CheckIcon v-if="step.completed" class="h-6 w-6" />
+                        <span v-else>{{ step.step }}</span>
+                    </div>
+                </div>
+
+                <div class="min-w-0 px-2" :aria-current="i === currentIndex ? 'step' : undefined">
+                    <h3 class="font-semibold text-slate-800">{{ step.step }}. {{ step.name }}</h3>
+                    <p class="text-2xl font-semibold tabular-nums"
+                        :class="step.completed ? 'text-emerald-600' : percent(step) > 0 ? 'text-amber-600' : 'text-slate-400'">
+                        {{ formatPercent(step) }}
+                    </p>
+                    <p v-if="step.qty_order != null" class="text-sm text-slate-500 tabular-nums">
+                        {{ step.qty }} / {{ step.qty_order }}
+                    </p>
+                    <p v-if="step.date" class="text-sm text-slate-500">{{ step.date }}</p>
+                </div>
+            </li>
+        </ol>
+    </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from "vue";
+import { useRouter, useRoute } from "vue-router";
+import { ArrowLeftStartOnRectangleIcon, CheckIcon } from "@heroicons/vue/24/outline";
+
+import { decrypt } from "@/utils/crypto";
+import { useLoadingStore } from "@/stores/loading";
+import api from "@/services/api";
+
+import UiButton from "@/components/ui/UiButton.vue";
+import UiTitle from "@/components/ui/UiTitle.vue";
+import UiCard from "@/components/ui/UiCard.vue";
+import UiGrid from "@/components/ui/UiGrid.vue";
+
+const loading = useLoadingStore();
+const router = useRouter();
+const route = useRoute();
+const header = ref({});
+const steps = ref([]);
+
+const kp = decrypt(decodeURIComponent(route.params.kk));
+
+const bottomColumns = ["lg:col-start-4", "lg:col-start-3", "lg:col-start-2", "lg:col-start-1"];
+
+const percent = (step) => Math.min(Number(step.percent) || 0, 100);
+const formatPercent = (step) => `${Number(percent(step).toFixed(2))}%`;
+const lineClass = (step) => (step.completed ? "border-emerald-500" : "border-dashed border-slate-300");
+const completed = computed(() => steps.value.filter((step) => step.completed).length);
+const currentIndex = computed(() => steps.value.findIndex((step) => !step.completed));
+
+// "2027-09-23" -> "23-09-2027"
+const formatDate = (date) => (date ? date.split("-").reverse().join("-") : null);
+
+const loadData = async () => {
+    try {
+        loading.show();
+
+        const { data: res } = await api.get("/api/v1/artwork-report/getdataprogress", {
+            params: {
+                factory: route.query.factory,
+                kp,
+                pro: route.query.pro,
+            },
+        });
+
+        if (!res.success) return;
+
+        header.value = {
+            factory: res.meta.factory.name,
+            kp: res.meta.kp,
+            pro: res.meta.pro,
+        };
+        steps.value = res.data.map((item) => ({
+            ...item,
+            date: formatDate(item.date),
+        }));
+    } catch (err) {
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        } else {
+            console.error(err);
+        }
+    } finally {
+        loading.hide();
     }
+};
 
-    $table = session('layerman_table');
+onMounted(loadData);
+</script>
 
-    if (!$table) {
-        return redirect()->route('intellocutlayerman_select_table');
-    }
-
-    $tableName = MasterIntellocutTable::where('id', $table)->value('nmtable');
-
-    $sd     = (new IntellocutShellDetail())->getTable();
-    $sh     = (new IntellocutShellHeader())->getTable();
-    $hd     = (new IntellocutHeader())->getTable();
-    $detail = (new IntellocutDetail())->getTable();
-    $lay    = (new IntellocutLayerman())->getTable();
-    $style  = (new MasterIntellocutStyle())->getTable();
-    $shell  = (new MasterIntellocutShell())->getTable();
-    $size   = (new MasterIntellocutSize())->getTable();
-    $color  = (new MasterIntellocutColor())->getTable();
-
-    $rows = DB::table("$sd as sd")
-        ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
-        ->join("$hd as h", 'h.id', '=', 'sh.idheader')
-        ->leftJoin("$style as st", 'st.idstyle', '=', 'h.idstyle')
-        ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
-        ->leftJoin("$size as sz", 'sz.id', '=', 'sd.idsize')
-        ->leftJoin("$lay as l", function ($join) {
-            $join->on('l.idheader', '=', 'sh.idheader')
-                ->on('l.idtable', '=', 'sd.idtable')
-                ->on('l.lay', '=', 'sd.lay')
-                ->on('l.idshell', '=', 'sd.idshell');
-        })
-        ->where('sd.idtable', $table)
-        // sembunyikan lay yang sudah selesai
-        ->where(function ($q) {
-            $q->whereNull('l.status')->orWhere('l.status', '<>', 'completed');
-        })
-        // 1 baris = 1 part + 1 lay
-        ->groupBy(
-            'h.id', 'h.order_number', 'h.created_at', 'st.nmstyle',
-            'sd.idshellheader', 'sd.lay', 'sd.idshell', 'ms.nmshell',
-            'l.status', 'l.actual_plies'
-        )
-        // BARU: urutan order, assign terakhir paling lama di atas, tanpa assign_at di paling bawah
-        ->orderByRaw('order_assigned_at IS NULL')
-        ->orderBy('order_assigned_at')
-        ->orderBy('h.id')
-        // BARU: urutan lay di dalam order, menurut waktu assign lay itu sendiri
-        ->orderByRaw('lay_assigned_at IS NULL')
-        ->orderBy('lay_assigned_at')
-        ->orderBy('sd.lay')
-        ->orderBy('sd.idshell')
-        ->selectRaw("
-            (SELECT MAX(x.assign_at)
-               FROM $sd x
-               JOIN $sh xh ON xh.id = x.idshellheader
-              WHERE xh.idheader = h.id AND x.idtable = ?) as order_assigned_at,
-            h.id                    as idheader,
-            h.order_number,
-            h.created_at,
-            COALESCE(st.nmstyle, h.idstyle) as style_name,
-            COALESCE(ms.nmshell, sd.idshell) as shell_name,
-            sd.idshellheader,
-            sd.lay,
-            sd.idshell,
-            MIN(sd.id)              as id,
-            GROUP_CONCAT(DISTINCT sd.`group` ORDER BY sd.`group` SEPARATOR ',') as grp,
-            MAX(sd.marker)          as marker,
-            MAX(sd.marker_length)   as marker_length,
-            MAX(sd.marker_length_inch)   as marker_length_inch,
-            MAX(sd.width)           as width,
-            MAX(sd.width_inch)      as width_inch,
-            MAX(sd.plies)           as plies,
-            MAX(sd.assign_at)       as lay_assigned_at,
-            COALESCE(l.status, 'not_started') as layerman_status,
-            COALESCE(l.actual_plies, 0)       as layerman_plies,
-            GROUP_CONCAT(CONCAT(sd.ratio, '-', COALESCE(sz.nmsize, sd.idsize)) ORDER BY sd.id SEPARATOR ' | ') as ratio_text,
-            (SELECT GROUP_CONCAT(DISTINCT c.nmcolor SEPARATOR ', ')
-               FROM $detail d
-               JOIN $color c ON c.id = d.idcolor
-              WHERE d.idheader = h.id AND d.idshell = sd.idshell) as color_name
-        ", [$table]) // BARU: nilai untuk tanda ? di subquery order_assigned_at
-        ->get();
-
-    $orders       = $rows->groupBy('idheader');
-    $hasActiveLay = $rows->isNotEmpty();
-
-    return view('cutting::intellocutlayerman.index', compact('orders', 'access', 'hasActiveLay', 'tableName'));
+<style scoped>
+.label {
+    white-space: nowrap;
+    display: inline-block;
+    width: 120px;
+    font-weight: 600;
 }
+</style>
