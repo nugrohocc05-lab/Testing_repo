@@ -12,11 +12,13 @@
         <!-- Filter Panel (difilter di FE) -->
         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div class="w-full sm:w-72">
-                <label for="panel" class="mb-1 block text-sm font-semibold text-slate-700">Panel</label>
-                <select id="panel" v-model="selectedPanel"
-                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                    <option v-for="item in panels" :key="item" :value="item">{{ item }}</option>
-                </select>
+                <UiMultiSelect
+                    v-model="selectedPanel"
+                    :options="panels"
+                    :can-clear="false"
+                    label="Panel"
+                    placeholder="-- Select Panel --"
+                />
             </div>
             <UiButton variant="warning" class="w-full sm:w-auto" @click="resetFilter">Reset</UiButton>
         </div>
@@ -58,6 +60,7 @@
                 :quickFilterText="search[section.key]"
                 :pagination="false"
                 :headerHeight="35"
+                :rowHeight="35"
                 :groupHeaderHeight="35"
                 :emptyBodyHeight="120"
                 domLayout="autoHeight"
@@ -86,6 +89,7 @@ import UiTitle from "@/components/ui/UiTitle.vue";
 import UiCard from "@/components/ui/UiCard.vue";
 import UiTooltip from "@/components/ui/UiTooltip.vue";
 import UiAgGrid from "@/components/ui/UiAgGrid.vue";
+import UiMultiSelect from "@/components/ui/UiMultiSelect.vue";
 
 const loading = useLoadingStore();
 const router = useRouter();
@@ -109,7 +113,7 @@ const defaultColDef = {
     resizable: true,
     filter: false,
     flex: 1,
-    minWidth: 100,
+    minWidth: 60,
 };
 
 const flatten = (item = {}) => ({
@@ -152,8 +156,8 @@ const columnDefs = computed(() => [
     {
         headerName: "No",
         field: "no",
-        width: 70,
-        minWidth: 70,
+        width: 60,
+        minWidth: 60,
         flex: 0,
         cellDataType: false,
         // Baris footer: label melebar dari No sampai Date
@@ -163,9 +167,9 @@ const columnDefs = computed(() => [
                 ? { textAlign: "right", fontWeight: 700 }
                 : { textAlign: "left", fontWeight: 400 },
     },
-    { headerName: "Style", field: "style", minWidth: 160, flex: 2 },
-    { headerName: "KP", field: "kp", minWidth: 130 },
-    { headerName: "PRO", field: "pro", minWidth: 140 },
+    { headerName: "Style", field: "style", minWidth: 150, flex: 2 },
+    { headerName: "KP", field: "kp", minWidth: 125 },
+    { headerName: "PRO", field: "pro", minWidth: 130 },
     { headerName: "Date", field: "date", minWidth: 110 },
     {
         headerName: "Size",
@@ -173,11 +177,11 @@ const columnDefs = computed(() => [
         children: sizes.value.map((size) => ({
             headerName: size,
             field: `size_${size}`,
-            minWidth: 75,
+            minWidth: 58,
             cellStyle: boldFooter,
         })),
     },
-    { headerName: "Total", field: "total", minWidth: 90, cellStyle: boldFooter },
+    { headerName: "Total", field: "total", minWidth: 75, cellStyle: boldFooter },
 ]);
 
 const onGridReady = (key, params) => {
@@ -267,3 +271,18 @@ const loadData = async () => {
 
 onMounted(loadData);
 </script>
+
+<style scoped>
+/* Tinggi tabel mengikuti jumlah baris (hilangkan tinggi minimum bawaan) */
+:deep(.ag-center-cols-viewport),
+:deep(.ag-center-cols-container) {
+    min-height: 35px !important;
+}
+
+:deep(.ag-cell),
+:deep(.ag-header-cell),
+:deep(.ag-header-group-cell) {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+</style>
