@@ -15,9 +15,7 @@
                 <label for="panel" class="mb-1 block text-sm font-semibold text-slate-700">Panel</label>
                 <select id="panel" v-model="selectedPanel"
                     class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                    <option v-for="item in panels" :key="item.panel" :value="item.panel">
-                        {{ item.panel }}
-                    </option>
+                    <option v-for="item in panels" :key="item" :value="item">{{ item }}</option>
                 </select>
             </div>
             <UiButton variant="warning" class="w-full sm:w-auto" @click="resetFilter">Reset</UiButton>
@@ -58,9 +56,11 @@
                 :columnDefs="columnDefs"
                 :defaultColDef="defaultColDef"
                 :quickFilterText="search[section.key]"
+                :pagination="false"
                 :headerHeight="35"
                 :groupHeaderHeight="35"
-                :emptyBodyHeight="100"
+                :emptyBodyHeight="120"
+                domLayout="autoHeight"
                 class="my-zebra-grid"
                 @grid-ready="(params) => onGridReady(section.key, params)"
             />
@@ -91,11 +91,12 @@ const loading = useLoadingStore();
 const router = useRouter();
 const route = useRoute();
 
-const decryptParam = (value) => decrypt(decodeURIComponent(value));
+const decryptParam = (value) => (value ? decrypt(decodeURIComponent(value)) : "");
 const factory = decryptParam(route.params.factory);
 const kp = decryptParam(route.params.kp);
 const pro = decryptParam(route.params.pro);
 
+const rawData = ref([]);
 const panels = ref([]);
 const sizes = ref([]);
 const qtyOrder = ref({ sizes: {}, total: 0 });
@@ -103,16 +104,21 @@ const selectedPanel = ref("");
 const search = reactive({ sent_to_t3: "", receive_from_t3: "" });
 const gridApis = {};
 
-const defaultColDef = { sortable: true, resizable: true, filter: false };
+const defaultColDef = {
+    sortable: true,
+    resizable: true,
+    filter: false,
+    flex: 1,
+    minWidth: 100,
+};
 
-// { sizes: {42: 1}, total: 1 } -> { size_42: 1, total: 1 }
 const flatten = (item = {}) => ({
     ...Object.fromEntries(sizes.value.map((s) => [`size_${s}`, Number(item.sizes?.[s]) || 0])),
     total: Number(item.total) || 0,
 });
 
 const sections = computed(() => {
-    const panel = panels.value.find((p) => p.panel === selectedPanel.value);
+    const panel = rawData.value.find((p) => p.panel === selectedPanel.value);
 
     return [
         { key: "sent_to_t3", title: "Sent to T3" },
@@ -140,18 +146,24 @@ const sections = computed(() => {
     });
 });
 
+const boldFooter = (p) => ({ fontWeight: p.node.rowPinned ? 700 : 400 });
+
 const columnDefs = computed(() => [
     {
         headerName: "No",
         field: "no",
         width: 70,
-        cellDataType: false, // kolom ini berisi angka dan teks (Total / Qty Order)
+        minWidth: 70,
+        flex: 0,
+        cellDataType: false,
         // Baris footer: label melebar dari No sampai Date
         colSpan: (p) => (p.node.rowPinned ? 5 : 1),
         cellStyle: (p) =>
-            p.node.rowPinned ? { textAlign: "right", fontWeight: 700 } : { textAlign: "left", fontWeight: 400 },
+            p.node.rowPinned
+                ? { textAlign: "right", fontWeight: 700 }
+                : { textAlign: "left", fontWeight: 400 },
     },
-    { headerName: "Style", field: "style", minWidth: 160 },
+    { headerName: "Style", field: "style", minWidth: 160, flex: 2 },
     { headerName: "KP", field: "kp", minWidth: 130 },
     { headerName: "PRO", field: "pro", minWidth: 140 },
     { headerName: "Date", field: "date", minWidth: 110 },
@@ -161,16 +173,11 @@ const columnDefs = computed(() => [
         children: sizes.value.map((size) => ({
             headerName: size,
             field: `size_${size}`,
-            width: 75,
-            cellStyle: (p) => ({ fontWeight: p.node.rowPinned ? 700 : 400 }),
+            minWidth: 75,
+            cellStyle: boldFooter,
         })),
     },
-    {
-        headerName: "Total",
-        field: "total",
-        width: 90,
-        cellStyle: (p) => ({ fontWeight: p.node.rowPinned ? 700 : 400 }),
-    },
+    { headerName: "Total", field: "total", minWidth: 90, cellStyle: boldFooter },
 ]);
 
 const onGridReady = (key, params) => {
@@ -209,28 +216,50 @@ const onExportPdf = (section) => {
 };
 
 const resetFilter = () => {
-    selectedPanel.value = panels.value[0]?.panel ?? "";
+    selectedPanel.value = panels.value[0] ?? "";
     search.sent_to_t3 = "";
     search.receive_from_t3 = "";
 };
 
+const clearData = () => {
+    rawData.value = [];
+    panels.value = [];
+    sizes.value = [];
+    qtyOrder.value = { sizes: {}, total: 0 };
+    selectedPanel.value = "";
+};
+
 const loadData = async () => {
+    if (!factory || !kp || !pro) {
+        clearData();
+        return;
+    }
+
     try {
         loading.show();
 
-        const { data: res } = await api.get("/api/v1/artwork-report/getdatapanel", {
+        const { data } = await api.get("/api/v1/artwork-report/getdatadelivery", {
             params: { factory, kp, pro },
         });
 
-        if (!res?.success) return;
+        if (!data?.success) {
+            clearData();
+            return;
+        }
 
-        sizes.value = res.meta?.sizes ?? [];
-        qtyOrder.value = res.meta?.qty_order ?? { sizes: {}, total: 0 };
-        panels.value = res.data ?? [];
+        panels.value = data.meta?.panels ?? [];
+        sizes.value = data.meta?.sizes ?? [];
+        qtyOrder.value = data.meta?.qty_order ?? { sizes: {}, total: 0 };
+        rawData.value = data.data ?? [];
+
         resetFilter(); // default: panel pertama
     } catch (err) {
         console.error("Failed Load Data:", err);
-        if (err?.response?.status === 401) router.push("/login");
+        clearData();
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
     } finally {
         loading.hide();
     }
