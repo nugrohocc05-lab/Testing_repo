@@ -1,161 +1,55 @@
-// Butuh: npm i qrcode
-// Letakkan di file yang sama dengan escapeHtml & printHtml (atau import keduanya).
-import QRCode from "qrcode";
+<UiDatePicker
+    v-model="form.datea"
+    label="Date Start"
+    placeholder="Date Start"
+    model-type="yyyy-MM-dd"
+    :formats="{ input: 'dd-MM-yyyy' }"
+    :time-config="{ enableTimePicker: false }"
+    :auto-apply="true"
+    class="w-full"
+    @update:model-value="onStartChange"
+/>
 
-const allowanceStyle = `
-    @page { size: A4 landscape; margin: 0; }
-    * { box-sizing: border-box; }
-    body { font-family: "Times New Roman", Times, serif; font-size: 13px; color: #000; margin: 0; }
+<UiDatePicker
+    v-model="form.dateb"
+    label="Date End"
+    placeholder="Date End"
+    model-type="yyyy-MM-dd"
+    :formats="{ input: 'dd-MM-yyyy' }"
+    :time-config="{ enableTimePicker: false }"
+    :auto-apply="true"
+    :min-date="toDate(form.datea)"
+    :max-date="maxEndDate"
+    class="w-full"
+    @update:model-value="applyDateFilter"
+/>
 
-    .top { position: relative; background: #f2f2f2; text-align: center; padding: 18px 20px 10px; }
-    .top .date { position: absolute; top: 6px; right: 10px; font-size: 11px; }
-    .top h1 { font-size: 20px; margin: 0; text-decoration: underline; }
-    .top .do-number { font-size: 13px; margin-top: 4px; }
+const MAX_DAYS = 30;
 
-    .content { padding: 0 20px; }
+const toDate = (value) => {
+    if (!value) return null;
+    const [y, m, d] = value.split("-").map(Number);
+    return new Date(y, m - 1, d);
+};
 
-    .parties { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; margin-top: 18px; }
-    .party { line-height: 1.7; }
-    .party.right { text-align: right; }
-    .party .name { font-weight: bold; }
-    .qr img { width: 85px; height: 85px; display: block; margin: 0 auto; }
+const maxEndDate = computed(() => {
+    const date = toDate(form.value.datea);
+    if (!date) return null;
+    date.setDate(date.getDate() + MAX_DAYS - 1);
+    return date;
+});
 
-    .meta { display: grid; grid-template-columns: 1.2fr 1.2fr 1.2fr 1fr; margin: 28px 0 14px; }
-    .meta .value { font-weight: bold; }
+const onStartChange = async () => {
+    const start = toDate(form.value.datea);
+    const end = toDate(form.value.dateb);
 
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #000; padding: 5px 8px; text-align: center; vertical-align: middle; }
-    th { background: #d9d9d9; font-weight: bold; }
-    .total-row td { font-weight: bold; }
-
-    .signatures { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 16px; text-align: center; }
-    .sig-role { font-weight: bold; }
-    .sig-sub { color: #777; }
-    .signature-space { height: 70px; }
-    .sig-name { display: flex; justify-content: space-between; width: 110px; margin: 0 auto; color: #1a56db; }
-
-    @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-`;
-
-const allowanceSignatures = (roles) => `
-    <div class="signatures">
-        ${roles
-            .map(
-                ([en, id]) => `
-            <div>
-                <div class="sig-role">${en}</div>
-                <div class="sig-sub">(${id})</div>
-                <div class="signature-space"></div>
-                <div class="sig-name"><span>(</span><span>)</span></div>
-            </div>`
-            )
-            .join("")}
-    </div>
-`;
-
-export const printDeliveryOrderAllowance = async (response) => {
-    const data = response.data ?? {};
-
-    const sender = data.sender ?? {};
-    const origin = data.origin ?? {};
-    const details = data.data ?? [];
-
-    const totalQty = details.reduce(
-        (sum, item) => sum + Number(item.qtyshipment ?? 0),
-        0
-    );
-
-    let qrDataUrl = "";
-    try {
-        qrDataUrl = await QRCode.toDataURL(String(data.delivery_order_id ?? ""), {
-            margin: 0,
-            width: 200,
-        });
-    } catch (e) {
-        qrDataUrl = "";
+    // kosongkan Date End kalau di luar rentang
+    if (start && end && (end < start || end > maxEndDate.value)) {
+        form.value.dateb = "";
+        rawData.value = [];
+        rawDataWip.value = [];
+        return;
     }
 
-    const rows = details
-        .map(
-            (item) => `
-            <tr>
-                <td>${escapeHtml(item.nmsize)}</td>
-                <td>${Number(item.qtyshipment ?? 0)}</td>
-                <td>${escapeHtml(item.nmpanel)}</td>
-                <td>Shell: ${escapeHtml(item.nmshell)}</td>
-            </tr>`
-        )
-        .join("");
-
-    printHtml(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>Delivery Order Allowance ${escapeHtml(data.delivery_order_id)}</title>
-            <style>${allowanceStyle}</style>
-        </head>
-        <body>
-            <div class="top">
-                <div class="date">${escapeHtml(data.date)}</div>
-                <h1>DELIVERY ORDER ALLOWANCE</h1>
-                <div class="do-number">${escapeHtml(data.delivery_order_id)}</div>
-            </div>
-
-            <div class="content">
-                <div class="parties">
-                    <div class="party">
-                        <div>Sender :</div>
-                        <div class="name">${escapeHtml(sender.namafactory)}</div>
-                        <div>${escapeHtml(sender.alamat)}</div>
-                        <div>${escapeHtml(sender.kota)} ${escapeHtml(sender.provinsi)} ${escapeHtml(sender.kodepos)}</div>
-                    </div>
-
-                    <div class="qr">
-                        ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR" />` : ""}
-                    </div>
-
-                    <div class="party right">
-                        <div>Receiver :</div>
-                        <div class="name">${escapeHtml(origin.namafactory)}</div>
-                        <div>${escapeHtml(origin.alamat)}</div>
-                        <div>${escapeHtml(origin.kota)} ${escapeHtml(origin.provinsi)} ${escapeHtml(origin.kodepos)}</div>
-                    </div>
-                </div>
-
-                <div class="meta">
-                    <div><div>Style :</div><div class="value">${escapeHtml(details[0]?.nmstyle)}</div></div>
-                    <div><div>KP :</div><div class="value">${escapeHtml(details[0]?.kpno)}</div></div>
-                    <div><div>Color :</div><div class="value">${escapeHtml(details[0]?.nmcolor)}</div></div>
-                    <div><div>Y.PRO :</div><div class="value">${escapeHtml(details[0]?.combine_pro)}</div></div>
-                </div>
-
-                <table>
-                    <thead>
-                        <tr>
-                            <th style="width:19%">Size</th>
-                            <th style="width:22%">Quantity</th>
-                            <th style="width:27%">Panel</th>
-                            <th>Description</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${rows}
-                        <tr class="total-row">
-                            <td>Total :</td>
-                            <td>${totalQty}</td>
-                            <td colspan="2"></td>
-                        </tr>
-                    </tbody>
-                </table>
-
-                ${allowanceSignatures([
-                    ["Recipient", "Penerima"],
-                    ["Courier", "Kurir"],
-                    ["Supervisor", "Atasan"],
-                    ["Head of Whs", "Kepala Gudang"],
-                ])}
-            </div>
-        </body>
-        </html>
-    `);
+    await applyDateFilter();
 };
