@@ -1,7 +1,7 @@
 <template>
-  <div class="donut-card">
+  <div class="rose-card">
     <h3 class="title">{{ title }}</h3>
-    <p v-if="subtitle" class="subtitle">{{ subtitle }}</p>
+    <p class="subtitle">{{ subtitle || `Total ${unit}: ${total} ${unit}` }}</p>
 
     <VChart
       :option="option"
@@ -24,10 +24,11 @@ use([CanvasRenderer, PieChart, LegendComponent, TooltipComponent])
 
 const props = defineProps({
   title: { type: String, default: '' },
+  // Kosongkan agar otomatis menampilkan total
   subtitle: { type: String, default: '' },
   // [{ label, value, color? }]
   data: { type: Array, required: true },
-  unit: { type: String, default: 'KP' },
+  unit: { type: String, default: 'Orders' },
   height: { type: Number, default: 260 }
 })
 
@@ -35,58 +36,52 @@ const emit = defineEmits(['slice-click'])
 
 const palette = ['#1fbcc3', '#0b749e', '#ffc83a']
 
-const option = computed(() => ({
-  tooltip: {
-    trigger: 'item',
-    formatter: (p) => `${p.name}: <b>${p.value} ${props.unit}</b>`
-  },
-  legend: {
-    bottom: 4,
-    icon: 'rect',
-    itemWidth: 14,
-    itemHeight: 14,
-    itemGap: 48,
-    textStyle: { color: '#8b9097', fontSize: 11 }
-  },
-  series: [
-    {
-      type: 'pie',
-      radius: [58, 98],
-      center: ['50%', '45%'],
-      startAngle: 90,
-      clockwise: false,
-      avoidLabelOverlap: false,
-      labelLine: { show: false },
-      emphasis: { scale: false },
-      // Badge bulat putih di tengah tiap segmen
-      label: {
-        show: true,
-        position: 'inside',
-        formatter: (p) => `{value|${p.value}}\n{unit|${props.unit}}`,
-        width: 72,
-        padding: [13, 0],
-        borderRadius: 36,
-        backgroundColor: '#fff',
-        shadowColor: 'rgba(0, 0, 0, 0.14)',
-        shadowBlur: 12,
-        rich: {
-          value: { fontSize: 28, fontWeight: 'bold', color: '#333', lineHeight: 30 },
-          unit: { fontSize: 13, color: '#8b9097', lineHeight: 16 }
-        }
-      },
-      data: props.data.map((item, i) => ({
-        name: item.label,
-        value: item.value,
-        itemStyle: { color: item.color ?? palette[i % palette.length] },
-        label: { show: item.value > 0 }
-      }))
-    }
-  ]
-}))
+const total = computed(() =>
+  props.data.reduce((sum, item) => sum + item.value, 0)
+)
+
+const option = computed(() => {
+  // Item pertama berakhir di posisi jam 12, item kedua mulai dari sana
+  const firstAngle = total.value ? (props.data[0].value / total.value) * 360 : 0
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      formatter: (p) => `${p.name}: <b>${p.value} ${props.unit}</b>`
+    },
+    legend: {
+      bottom: 4,
+      icon: 'circle',
+      itemWidth: 9,
+      itemHeight: 9,
+      itemGap: 20,
+      textStyle: { color: '#8b9097', fontSize: 11 }
+    },
+    series: [
+      {
+        type: 'pie',
+        roseType: 'radius',
+        radius: [0, 108],
+        center: ['50%', '45%'],
+        startAngle: 90 + firstAngle,
+        label: { show: false },
+        labelLine: { show: false },
+        animationType: 'scale',
+        animationEasing: 'elasticOut',
+        animationDelay: (i) => i * 100,
+        data: props.data.map((item, i) => ({
+          name: item.label,
+          value: item.value,
+          itemStyle: { color: item.color ?? palette[i % palette.length] }
+        }))
+      }
+    ]
+  }
+})
 </script>
 
 <style scoped>
-.donut-card {
+.rose-card {
   width: 100%;
   padding: 16px 0 8px;
   background: #fff;
@@ -102,8 +97,7 @@ const option = computed(() => ({
   color: #4b5058;
 }
 .subtitle {
-  margin: 2px 0 0;
-  padding: 0 12px;
+  margin: 2px 0 8px;
   font-size: 14px;
   font-weight: 300;
   color: #8b9097;
