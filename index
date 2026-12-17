@@ -107,6 +107,14 @@ const isAutoHeight = computed(() => {
 
 const emptyBodyMinHeight = computed(() => `${props.emptyBodyHeight}px`)
 
+const isEmpty = ref(props.rowData.length === 0)
+
+// Cek jumlah baris yang tampil (termasuk setelah quick filter)
+const onModelUpdated = (event) => {
+  isEmpty.value = event.api.getDisplayedRowCount() === 0
+  emit('model-updated', event)
+}
+
 const onGridReady = (event) => {
   gridApi.value = event.api
   emit('grid-ready', event)
@@ -127,6 +135,7 @@ defineExpose({
 <template>
   <div
     class="ui-grid"
+    :class="{ 'is-empty': isEmpty }"
     :style="isAutoHeight ? {} : { height: props.maxHeight }"
   >
     <AgGridVue
@@ -149,7 +158,7 @@ defineExpose({
       :style="{ width: '100%', height: isAutoHeight ? 'auto' : '100%' }"
       @grid-ready="onGridReady"
       @pagination-changed="onPaginationChanged"
-      @model-updated="emit('model-updated', $event)"
+      @model-updated="onModelUpdated"
       @first-data-rendered="emit('first-data-rendered', $event)"
     />
   </div>
@@ -167,9 +176,15 @@ defineExpose({
   height: 100%;
 }
 
-/* Tinggi minimum area baris saat autoHeight (misalnya data kosong) */
+/* Ada data: tinggi pas sesuai jumlah baris */
 :deep(.ag-layout-auto-height .ag-center-cols-viewport),
 :deep(.ag-layout-auto-height .ag-center-cols-container) {
+  min-height: 0 !important;
+}
+
+/* Kosong: beri ruang untuk tulisan "No Rows To Show" */
+.ui-grid.is-empty :deep(.ag-layout-auto-height .ag-center-cols-viewport),
+.ui-grid.is-empty :deep(.ag-layout-auto-height .ag-center-cols-container) {
   min-height: v-bind(emptyBodyMinHeight) !important;
 }
 </style>
