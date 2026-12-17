@@ -1,55 +1,175 @@
-<UiDatePicker
-    v-model="form.datea"
-    label="Date Start"
-    placeholder="Date Start"
-    model-type="yyyy-MM-dd"
-    :formats="{ input: 'dd-MM-yyyy' }"
-    :time-config="{ enableTimePicker: false }"
-    :auto-apply="true"
-    class="w-full"
-    @update:model-value="onStartChange"
-/>
+<script setup>
+import { computed, ref, shallowRef, watch } from 'vue'
+import { AgGridVue } from 'ag-grid-vue3'
+import { ModuleRegistry, ClientSideRowModelModule, ValidationModule } from 'ag-grid-community'
 
-<UiDatePicker
-    v-model="form.dateb"
-    label="Date End"
-    placeholder="Date End"
-    model-type="yyyy-MM-dd"
-    :formats="{ input: 'dd-MM-yyyy' }"
-    :time-config="{ enableTimePicker: false }"
-    :auto-apply="true"
-    :min-date="toDate(form.datea)"
-    :max-date="maxEndDate"
-    class="w-full"
-    @update:model-value="applyDateFilter"
-/>
+ModuleRegistry.registerModules([
+  ClientSideRowModelModule,
+  ValidationModule
+])
 
-const MAX_DAYS = 30;
+defineOptions({
+  inheritAttrs: false
+})
 
-const toDate = (value) => {
-    if (!value) return null;
-    const [y, m, d] = value.split("-").map(Number);
-    return new Date(y, m - 1, d);
-};
+const emit = defineEmits(['grid-ready', 'model-updated', 'first-data-rendered'])
 
-const maxEndDate = computed(() => {
-    const date = toDate(form.value.datea);
-    if (!date) return null;
-    date.setDate(date.getDate() + MAX_DAYS - 1);
-    return date;
-});
+const props = defineProps({
+  rowData: {
+    type: Array,
+    default: () => []
+  },
+  columnDefs: {
+    type: Array,
+    default: () => []
+  },
+  defaultColDef: {
+    type: Object,
+    default: () => ({
+      sortable: true,
+      filter: false,
+      resizable: true,
+    })
+  },
+  localeText: {
+    type: Object,
+    default: () => ({})
+  },
+  quickFilterText: {
+    type: String,
+    default: ''
+  },
+  pagination: {
+    type: Boolean,
+    default: true
+  },
+  paginationPageSize: {
+    type: Number,
+    default: 10
+  },
+  paginationPageSizeSelector: {
+    type: Array,
+    default: () => [5, 10, 20, 50, 100]
+  },
+  domLayout: {
+    type: String,
+    default: 'normal'
+  },
+  allowCopy: {
+    type: Boolean,
+    default: false
+  },
+  disableDrag: {
+    type: Boolean,
+    default: true
+  },
+  headerHeight: {
+    type: Number,
+    default: 48
+  },
+  groupHeaderHeight: {
+    type: Number,
+    default: 48
+  },
+  emptyBodyHeight: {
+    type: Number,
+    default: 120
+  },
+  maxHeight: {
+    type: String,
+    default: 'calc(100vh - 315px)'
+  },
+  // Sampai jumlah baris ini, tinggi grid mengikuti isinya
+  autoHeightMaxRows: {
+    type: Number,
+    default: 15
+  }
+})
 
-const onStartChange = async () => {
-    const start = toDate(form.value.datea);
-    const end = toDate(form.value.dateb);
+const gridApi = shallowRef(null)
+const pageSize = ref(props.paginationPageSize)
 
-    // kosongkan Date End kalau di luar rentang
-    if (start && end && (end < start || end > maxEndDate.value)) {
-        form.value.dateb = "";
-        rawData.value = [];
-        rawDataWip.value = [];
-        return;
-    }
+watch(
+  () => props.paginationPageSize,
+  (value) => {
+    pageSize.value = value
+  }
+)
 
-    await applyDateFilter();
-};
+const isAutoHeight = computed(() => {
+  if (props.domLayout === 'autoHeight') return true
+
+  const total = props.rowData?.length ?? 0
+  const rows = props.pagination ? Math.min(pageSize.value, total) : total
+
+  return rows <= props.autoHeightMaxRows
+})
+
+const emptyBodyMinHeight = computed(() => `${props.emptyBodyHeight}px`)
+
+const onGridReady = (event) => {
+  gridApi.value = event.api
+  emit('grid-ready', event)
+}
+
+// Menyimpan page size yang dipilih user dari dropdown
+const onPaginationChanged = () => {
+  if (gridApi.value) {
+    pageSize.value = gridApi.value.paginationGetPageSize()
+  }
+}
+
+defineExpose({
+  gridApi
+})
+</script>
+
+<template>
+  <div
+    class="ui-grid"
+    :style="isAutoHeight ? {} : { height: props.maxHeight }"
+  >
+    <AgGridVue
+      v-bind="$attrs"
+      class="ui-grid-table"
+      :rowData="props.rowData"
+      :columnDefs="props.columnDefs"
+      :defaultColDef="props.defaultColDef"
+      :quickFilterText="props.quickFilterText"
+      :localeText="props.localeText"
+      :pagination="props.pagination"
+      :paginationPageSize="pageSize"
+      :paginationPageSizeSelector="props.paginationPageSizeSelector"
+      :domLayout="isAutoHeight ? 'autoHeight' : 'normal'"
+      :suppressMovableColumns="props.disableDrag"
+      :enableCellTextSelection="props.allowCopy"
+      :ensureDomOrder="props.allowCopy"
+      :headerHeight="props.headerHeight"
+      :groupHeaderHeight="props.groupHeaderHeight"
+      :style="{ width: '100%', height: isAutoHeight ? 'auto' : '100%' }"
+      @grid-ready="onGridReady"
+      @pagination-changed="onPaginationChanged"
+      @model-updated="emit('model-updated', $event)"
+      @first-data-rendered="emit('first-data-rendered', $event)"
+    />
+  </div>
+</template>
+
+<style scoped>
+:deep(.ag-cell) {
+  display: flex !important;
+  align-items: center !important;
+}
+
+:deep(.ag-cell-wrapper) {
+  display: flex !important;
+  align-items: center !important;
+  height: 100%;
+}
+
+/* Tinggi minimum area baris saat autoHeight (misalnya data kosong) */
+:deep(.ag-layout-auto-height .ag-center-cols-viewport),
+:deep(.ag-layout-auto-height .ag-center-cols-container) {
+  min-height: v-bind(emptyBodyMinHeight) !important;
+}
+</style>
