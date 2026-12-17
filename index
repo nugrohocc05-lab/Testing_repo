@@ -1,190 +1,148 @@
-<script setup>
-import { computed, ref, shallowRef, watch } from 'vue'
-import { AgGridVue } from 'ag-grid-vue3'
-import { ModuleRegistry, ClientSideRowModelModule, ValidationModule } from 'ag-grid-community'
-
-ModuleRegistry.registerModules([
-  ClientSideRowModelModule,
-  ValidationModule
-])
-
-defineOptions({
-  inheritAttrs: false
-})
-
-const emit = defineEmits(['grid-ready', 'model-updated', 'first-data-rendered'])
-
-const props = defineProps({
-  rowData: {
-    type: Array,
-    default: () => []
-  },
-  columnDefs: {
-    type: Array,
-    default: () => []
-  },
-  defaultColDef: {
-    type: Object,
-    default: () => ({
-      sortable: true,
-      filter: false,
-      resizable: true,
-    })
-  },
-  localeText: {
-    type: Object,
-    default: () => ({})
-  },
-  quickFilterText: {
-    type: String,
-    default: ''
-  },
-  pagination: {
-    type: Boolean,
-    default: true
-  },
-  paginationPageSize: {
-    type: Number,
-    default: 10
-  },
-  paginationPageSizeSelector: {
-    type: Array,
-    default: () => [5, 10, 20, 50, 100]
-  },
-  domLayout: {
-    type: String,
-    default: 'normal'
-  },
-  allowCopy: {
-    type: Boolean,
-    default: false
-  },
-  disableDrag: {
-    type: Boolean,
-    default: true
-  },
-  headerHeight: {
-    type: Number,
-    default: 48
-  },
-  groupHeaderHeight: {
-    type: Number,
-    default: 48
-  },
-  emptyBodyHeight: {
-    type: Number,
-    default: 120
-  },
-  maxHeight: {
-    type: String,
-    default: 'calc(100vh - 315px)'
-  },
-  // Sampai jumlah baris ini, tinggi grid mengikuti isinya
-  autoHeightMaxRows: {
-    type: Number,
-    default: 15
-  }
-})
-
-const gridApi = shallowRef(null)
-const pageSize = ref(props.paginationPageSize)
-
-watch(
-  () => props.paginationPageSize,
-  (value) => {
-    pageSize.value = value
-  }
-)
-
-const isAutoHeight = computed(() => {
-  if (props.domLayout === 'autoHeight') return true
-
-  const total = props.rowData?.length ?? 0
-  const rows = props.pagination ? Math.min(pageSize.value, total) : total
-
-  return rows <= props.autoHeightMaxRows
-})
-
-const emptyBodyMinHeight = computed(() => `${props.emptyBodyHeight}px`)
-
-const isEmpty = ref(props.rowData.length === 0)
-
-// Cek jumlah baris yang tampil (termasuk setelah quick filter)
-const onModelUpdated = (event) => {
-  isEmpty.value = event.api.getDisplayedRowCount() === 0
-  emit('model-updated', event)
-}
-
-const onGridReady = (event) => {
-  gridApi.value = event.api
-  emit('grid-ready', event)
-}
-
-// Menyimpan page size yang dipilih user dari dropdown
-const onPaginationChanged = () => {
-  if (gridApi.value) {
-    pageSize.value = gridApi.value.paginationGetPageSize()
-  }
-}
-
-defineExpose({
-  gridApi
-})
-</script>
-
 <template>
-  <div
-    class="ui-grid"
-    :class="{ 'is-empty': isEmpty }"
-    :style="isAutoHeight ? {} : { height: props.maxHeight }"
-  >
-    <AgGridVue
-      v-bind="$attrs"
-      class="ui-grid-table"
-      :rowData="props.rowData"
-      :columnDefs="props.columnDefs"
-      :defaultColDef="props.defaultColDef"
-      :quickFilterText="props.quickFilterText"
-      :localeText="props.localeText"
-      :pagination="props.pagination"
-      :paginationPageSize="pageSize"
-      :paginationPageSizeSelector="props.paginationPageSizeSelector"
-      :domLayout="isAutoHeight ? 'autoHeight' : 'normal'"
-      :suppressMovableColumns="props.disableDrag"
-      :enableCellTextSelection="props.allowCopy"
-      :ensureDomOrder="props.allowCopy"
-      :headerHeight="props.headerHeight"
-      :groupHeaderHeight="props.groupHeaderHeight"
-      :style="{ width: '100%', height: isAutoHeight ? 'auto' : '100%' }"
-      @grid-ready="onGridReady"
-      @pagination-changed="onPaginationChanged"
-      @model-updated="onModelUpdated"
-      @first-data-rendered="emit('first-data-rendered', $event)"
+  <div class="progress-card">
+    <button v-if="activeItem" type="button" class="back" @click="activeIndex = null">
+      ← Back
+    </button>
+
+    <h3 class="title">{{ activeItem ? activeItem.label : title }}</h3>
+    <p v-if="subtitle" class="subtitle">{{ subtitle }}</p>
+
+    <VChart
+      :option="option"
+      :update-options="{ notMerge: false }"
+      :style="{ height: `${height}px`, width: '100%' }"
+      autoresize
+      @click="handleClick"
     />
   </div>
 </template>
 
+<script setup>
+import { computed, ref, watch } from 'vue'
+import VChart from 'vue-echarts'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import { BarChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent } from 'echarts/components'
+import { UniversalTransition } from 'echarts/features'
+
+use([CanvasRenderer, BarChart, GridComponent, TooltipComponent, UniversalTransition])
+
+const props = defineProps({
+  title: { type: String, default: '' },
+  subtitle: { type: String, default: '' },
+  // [{ label, value, color?, children?: [{ label, value, color? }] }]
+  data: { type: Array, required: true },
+  max: { type: Number, default: 100 },
+  unit: { type: String, default: '%' },
+  height: { type: Number, default: 240 }
+})
+
+const emit = defineEmits(['bar-click'])
+
+const palette = ['#0b749e', '#ffc83a', '#1fbcc3']
+const activeIndex = ref(null)
+const activeItem = computed(() => props.data[activeIndex.value] ?? null)
+
+// Kembali ke chart utama jika data dari parent berubah
+watch(() => props.data, () => { activeIndex.value = null })
+
+const option = computed(() => {
+  const parent = activeItem.value
+  const items = parent ? parent.children : props.data
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      formatter: (p) => `${p.name}: <b>${p.value}${props.unit}</b>`
+    },
+    grid: { left: 40, right: 40, top: 16, bottom: 32 },
+    xAxis: {
+      type: 'category',
+      data: items.map((item) => item.label),
+      axisTick: { show: false },
+      axisLine: { lineStyle: { color: '#d4d4d8' } },
+      axisLabel: { color: '#9ca3af', fontSize: 11, margin: 12, interval: 0 }
+    },
+    yAxis: { type: 'value', max: props.max, show: false },
+    series: [
+      {
+        id: 'progress',
+        type: 'bar',
+        dataGroupId: parent ? parent.label : '',
+        barWidth: '56%',
+        barMaxWidth: 61,
+        showBackground: true,
+        backgroundStyle: { color: '#f6f6f6' },
+        universalTransition: { enabled: true, divideShape: 'clone' },
+        data: items.map((item, i) => {
+          // Nilai kecil: label ditaruh di atas bar agar tetap terbaca
+          const small = item.value / props.max < 0.1
+          return {
+            value: item.value,
+            groupId: parent ? parent.label : item.label,
+            itemStyle: {
+              color: item.color ?? parent?.color ?? palette[i % palette.length]
+            },
+            label: {
+              show: true,
+              position: small ? 'top' : 'insideTop',
+              distance: small ? 4 : 10,
+              color: small ? '#4b5563' : '#fff',
+              fontWeight: 'bold',
+              fontSize: 11,
+              formatter: `${item.value}${props.unit}`
+            }
+          }
+        })
+      }
+    ]
+  }
+})
+
+const handleClick = ({ dataIndex }) => {
+  const items = activeItem.value ? activeItem.value.children : props.data
+  const item = items[dataIndex]
+  emit('bar-click', item)
+
+  if (!activeItem.value && item.children?.length) {
+    activeIndex.value = dataIndex
+  }
+}
+</script>
+
 <style scoped>
-:deep(.ag-cell) {
-  display: flex !important;
-  align-items: center !important;
+.progress-card {
+  position: relative;
+  width: 100%;
+  padding: 16px 0 8px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  font-family: Inter, system-ui, sans-serif;
+  text-align: center;
 }
-
-:deep(.ag-cell-wrapper) {
-  display: flex !important;
-  align-items: center !important;
-  height: 100%;
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #4b5058;
 }
-
-/* Ada data: tinggi pas sesuai jumlah baris */
-:deep(.ag-layout-auto-height .ag-center-cols-viewport),
-:deep(.ag-layout-auto-height .ag-center-cols-container) {
-  min-height: 0 !important;
+.subtitle {
+  margin: 2px 0 12px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 300;
+  color: #8b9097;
 }
-
-/* Kosong: beri ruang untuk tulisan "No Rows To Show" */
-.ui-grid.is-empty :deep(.ag-layout-auto-height .ag-center-cols-viewport),
-.ui-grid.is-empty :deep(.ag-layout-auto-height .ag-center-cols-container) {
-  min-height: v-bind(emptyBodyMinHeight) !important;
+.back {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  border: 0;
+  background: none;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
 }
 </style>
