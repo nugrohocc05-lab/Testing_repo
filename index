@@ -1,13 +1,13 @@
 <template>
-  <div class="rose-card">
+  <div class="bar-card">
     <h3 class="title">{{ title }}</h3>
-    <p class="subtitle">{{ subtitle || `Total ${unit}: ${total} ${unit}` }}</p>
+    <p v-if="subtitle" class="subtitle">{{ subtitle }}</p>
 
     <VChart
       :option="option"
       :style="{ height: `${height}px`, width: '100%' }"
       autoresize
-      @click="(e) => emit('slice-click', data[e.dataIndex])"
+      @click="(e) => emit('bar-click', { category: e.name, series: e.seriesName, value: e.value })"
     />
   </div>
 </template>
@@ -17,71 +17,111 @@ import { computed } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
-import { PieChart } from 'echarts/charts'
-import { LegendComponent, TooltipComponent } from 'echarts/components'
+import { BarChart } from 'echarts/charts'
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent
+} from 'echarts/components'
 
-use([CanvasRenderer, PieChart, LegendComponent, TooltipComponent])
+use([
+  CanvasRenderer,
+  BarChart,
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent
+])
 
 const props = defineProps({
   title: { type: String, default: '' },
-  // Kosongkan agar otomatis menampilkan total
   subtitle: { type: String, default: '' },
-  // [{ label, value, color? }]
-  data: { type: Array, required: true },
-  unit: { type: String, default: 'Orders' },
-  height: { type: Number, default: 260 }
+  // Label sumbu X, mis. ['Company A', 'Company B']
+  categories: { type: Array, required: true },
+  // [{ name, data: [..sejajar dengan categories..], color? }]
+  series: { type: Array, required: true },
+  yAxisName: { type: String, default: 'Progress (%)' },
+  unit: { type: String, default: '%' },
+  max: { type: Number, default: 100 },
+  height: { type: Number, default: 340 },
+  showZoom: { type: Boolean, default: true }
 })
 
-const emit = defineEmits(['slice-click'])
+const emit = defineEmits(['bar-click'])
 
-const palette = ['#1fbcc3', '#0b749e', '#ffc83a']
+const palette = ['#1fbcc3', '#0b749e', '#ffc83a', '#93e07c', '#ff5c7c']
 
-const total = computed(() =>
-  props.data.reduce((sum, item) => sum + item.value, 0)
-)
-
-const option = computed(() => {
-  // Item pertama berakhir di posisi jam 12, item kedua mulai dari sana
-  const firstAngle = total.value ? (props.data[0].value / total.value) * 360 : 0
-
-  return {
-    tooltip: {
-      trigger: 'item',
-      formatter: (p) => `${p.name}: <b>${p.value} ${props.unit}</b>`
-    },
-    legend: {
-      bottom: 4,
-      icon: 'circle',
-      itemWidth: 9,
-      itemHeight: 9,
-      itemGap: 20,
-      textStyle: { color: '#8b9097', fontSize: 11 }
-    },
-    series: [
-      {
-        type: 'pie',
-        roseType: 'radius',
-        radius: [0, 108],
-        center: ['50%', '45%'],
-        startAngle: 90 + firstAngle,
-        label: { show: false },
-        labelLine: { show: false },
-        animationType: 'scale',
-        animationEasing: 'elasticOut',
-        animationDelay: (i) => i * 100,
-        data: props.data.map((item, i) => ({
-          name: item.label,
-          value: item.value,
-          itemStyle: { color: item.color ?? palette[i % palette.length] }
-        }))
-      }
-    ]
-  }
-})
+const option = computed(() => ({
+  tooltip: {
+    trigger: 'axis',
+    axisPointer: { type: 'shadow' },
+    valueFormatter: (v) => `${v}${props.unit}`
+  },
+  legend: {
+    bottom: props.showZoom ? 34 : 6,
+    icon: 'circle',
+    itemWidth: 9,
+    itemHeight: 9,
+    itemGap: 16,
+    textStyle: { color: '#6b7280', fontSize: 11 }
+  },
+  grid: {
+    left: 16,
+    right: 24,
+    top: 36,
+    bottom: props.showZoom ? 80 : 50,
+    containLabel: true
+  },
+  xAxis: {
+    type: 'category',
+    data: props.categories,
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: '#d4d4d8' } },
+    axisLabel: { color: '#6b7280', fontSize: 11 }
+  },
+  yAxis: {
+    type: 'value',
+    max: props.max,
+    name: props.yAxisName,
+    nameGap: 16,
+    nameTextStyle: { color: '#4b5563', fontSize: 10, align: 'left' },
+    axisLabel: { color: '#6b7280', fontSize: 11, formatter: `{value}${props.unit}` },
+    splitLine: { lineStyle: { color: '#eceef1' } }
+  },
+  dataZoom: props.showZoom
+    ? [
+        {
+          type: 'slider',
+          bottom: 8,
+          height: 22,
+          start: 0,
+          end: 100,
+          borderColor: '#e5e7eb',
+          fillerColor: 'rgba(165, 180, 252, 0.25)',
+          backgroundColor: 'rgba(238, 242, 255, 0.6)',
+          dataBackground: {
+            lineStyle: { color: '#c7d2fe' },
+            areaStyle: { color: '#e0e7ff' }
+          },
+          handleStyle: { color: '#fff', borderColor: '#a5b4fc' },
+          textStyle: { color: 'transparent' }
+        }
+      ]
+    : [],
+  series: props.series.map((s, i) => ({
+    type: 'bar',
+    name: s.name,
+    data: s.data,
+    barGap: '0%',
+    barCategoryGap: '20%',
+    itemStyle: { color: s.color ?? palette[i % palette.length] }
+  }))
+}))
 </script>
 
 <style scoped>
-.rose-card {
+.bar-card {
   width: 100%;
   padding: 16px 0 8px;
   background: #fff;
@@ -97,7 +137,7 @@ const option = computed(() => {
   color: #4b5058;
 }
 .subtitle {
-  margin: 2px 0 8px;
+  margin: 2px 0 0;
   font-size: 14px;
   font-weight: 300;
   color: #8b9097;
