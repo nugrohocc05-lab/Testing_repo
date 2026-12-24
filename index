@@ -347,6 +347,20 @@ const handleFile = (event) => {
     deliveryOrderFile.value = file;
 };
 
+// samakan pilihan di grid ke rawData (dicocokkan per DO + material)
+const rowKey = (item) =>
+    String(item.deliverydetail?.[0]?.iddelivery + '-' + item.idmaterial);
+
+const syncRow = (data, checked, receiveQty) => {
+    const key = rowKey(data);
+    const row = rawData.value.find((item) => rowKey(item) === key);
+
+    if (row) {
+        row.selected = checked;
+        row.qty = receiveQty;
+    }
+};
+
 class SelectAllHeader {
     init(params) {
         this.params = params;
@@ -372,9 +386,10 @@ class SelectAllHeader {
                     ? getBalance(node.data)
                     : 0;
 
-                // node.data adalah object yang sama dengan item di rawData
                 node.setDataValue("selected", checked);
                 node.setDataValue("qty", receiveQty);
+
+                syncRow(node.data, checked, receiveQty);
             });
 
             updateSelectedCount();
@@ -544,6 +559,8 @@ const columnDefs = [
                     : 0;
 
                 params.node.setDataValue("qty", receiveQty);
+
+                syncRow(params.data, checked, receiveQty);
 
                 updateSelectedCount();
 
