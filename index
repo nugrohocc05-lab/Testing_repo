@@ -1,58 +1,50 @@
 <template>
-  <div class="p-5 bg-[#ecf0f5] min-h-screen">
-    <div class="bg-white border-t-[3px] border-[#dd4b39] rounded-sm shadow-sm">
+    <div class="px-6">
+        <UiTitle align="center" title="Change Password" subtitle="Vendor_Puput2" />
 
-      <div class="px-3 py-2.5 border-b border-gray-100">
-        <h3 class="text-lg font-semibold text-gray-700">
-          Change Password -
-          <span class="text-xs font-normal text-gray-500">{{ username }}</span>
-        </h3>
-      </div>
+        <UiCard size="full">
+            <div class="space-y-8 py-4">
+                <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+                    <!-- Kolom kiri: password -->
+                    <UiGrid cols="1" class="gap-4">
+                        <div>
+                            <UiInput v-model="form.password" type="password" label="New Password" required />
+                        </div>
+                        <div>
+                            <UiInput v-model="form.repeatPassword" type="password" label="Repeat Password" required />
+                        </div>
+                    </UiGrid>
 
-      <form class="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-3 p-3"
-            @submit.prevent="handleSave">
+                    <!-- Kolom kanan: pertanyaan keamanan -->
+                    <UiGrid cols="1" class="gap-4">
+                        <div>
+                            <label class="font-medium text-gray-700">Question 1</label>
+                            <select v-model="form.question1" class="w-full border border-gray-300 rounded-md px-3 py-2">
+                                <option v-for="q in questions" :key="q" :value="q">{{ q }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <UiInput v-model="form.answer1" label="Answer 1" required />
+                        </div>
+                        <div>
+                            <label class="font-medium text-gray-700">Question 2</label>
+                            <select v-model="form.question2" class="w-full border border-gray-300 rounded-md px-3 py-2">
+                                <option v-for="q in questions" :key="q" :value="q">{{ q }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <UiInput v-model="form.answer2" label="Answer 2" required />
+                        </div>
+                    </UiGrid>
+                </section>
 
-        <!-- Kolom kiri -->
-        <div class="space-y-3">
-          <div class="row">
-            <label class="label" for="pass">New Password</label>
-            <input id="pass" v-model="form.password" type="password"
-                   class="field" placeholder="Password" />
-          </div>
-          <div class="row">
-            <label class="label" for="repeat">Repeat Password</label>
-            <input id="repeat" v-model="form.repeatPassword" type="password"
-                   class="field" placeholder="Repeat Password" />
-          </div>
-        </div>
-
-        <!-- Kolom kanan -->
-        <div class="space-y-3">
-          <template v-for="n in 2" :key="n">
-            <div class="row">
-              <label class="label" :for="'q' + n">Question {{ n }}</label>
-              <select :id="'q' + n" v-model="form['question' + n]" class="field">
-                <option v-for="q in questions" :key="q" :value="q">{{ q }}</option>
-              </select>
+                <div class="flex justify-end gap-2">
+                    <UiButton @click="handleSave">Save</UiButton>
+                    <UiButton @click="router.back()">Back</UiButton>
+                </div>
             </div>
-            <div class="row">
-              <label class="label" :for="'a' + n">Answer {{ n }}</label>
-              <input :id="'a' + n" v-model="form['answer' + n]" type="text" class="field" />
-            </div>
-          </template>
-
-          <div class="row">
-            <span class="hidden sm:block"></span>
-            <div class="flex gap-1 pl-2">
-              <button type="submit" class="btn bg-[#3c8dbc] hover:bg-[#367fa9]">Save</button>
-              <button type="button" class="btn bg-[#f39c12] hover:bg-[#e08e0b]"
-                      @click="router.back()">Back</button>
-            </div>
-          </div>
-        </div>
-      </form>
+        </UiCard>
     </div>
-  </div>
 </template>
 
 <script setup>
@@ -60,59 +52,33 @@ import { reactive } from "vue";
 import { useRouter } from "vue-router";
 import { customSwal } from "@/composable/customSwal";
 
-const { success, warning } = customSwal;
+import UiButton from "@/components/ui/UiButton.vue";
+import UiInput from "@/components/ui/UiInput.vue";
+import UiTitle from "@/components/ui/UiTitle.vue";
+import UiCard from "@/components/ui/UiCard.vue";
+
+const { warning } = customSwal;
 const router = useRouter();
-const username = "Vendor_Puput2";
 
 const questions = [
-  "Apa julukan masa kecil Anda?",
-  "Apa makanan favorit Anda?",
+    "Apa julukan masa kecil Anda?",
+    "Apa makanan favorit Anda?",
 ];
 
 const form = reactive({
-  password: "",
-  repeatPassword: "",
-  question1: questions[0],
-  answer1: "",
-  question2: questions[1],
-  answer2: "",
+    password: "",
+    repeatPassword: "",
+    question1: questions[0],
+    answer1: "",
+    question2: questions[1],
+    answer2: "",
 });
 
 const handleSave = () => {
-  if (!form.password || form.password !== form.repeatPassword) {
-    warning("Password kosong atau tidak sama");
-    return;
-  }
-  // TODO: kirim data ke API Anda di sini, lalu panggil success() jika berhasil
+    if (!form.password || form.password !== form.repeatPassword) {
+        warning("Password kosong atau tidak sama");
+        return;
+    }
+    // TODO: panggil API simpan di sini
 };
 </script>
-
-<style scoped>
-.row {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.25rem 1.875rem;
-  align-items: center;
-}
-@media (min-width: 640px) {
-  .row { grid-template-columns: 170px 1fr; }
-  .label { text-align: right; }
-}
-.label { font-size: 14px; font-weight: 700; color: #333; }
-.field {
-  width: 100%;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid #d2d6de;
-  background: #fff;
-  font-size: 14px;
-  color: #555;
-}
-.field:focus { outline: none; border-color: #3c8dbc; }
-.btn {
-  padding: 6px 12px;
-  border-radius: 3px;
-  color: #fff;
-  font-size: 14px;
-}
-</style>
