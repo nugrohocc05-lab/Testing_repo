@@ -1,84 +1,247 @@
 <template>
-    <div class="px-6">
-        <UiTitle align="center" title="Change Password" subtitle="Vendor_Puput2" />
+  <div class="text-center">
+    <p class="text-slate-500">{{ todayDate }}</p>
 
-        <UiCard size="full">
-            <div class="space-y-8 py-4">
-                <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
-                    <!-- Kolom kiri: password -->
-                    <UiGrid cols="1" class="gap-4">
-                        <div>
-                            <UiInput v-model="form.password" type="password" label="New Password" required />
-                        </div>
-                        <div>
-                            <UiInput v-model="form.repeatPassword" type="password" label="Repeat Password" required />
-                        </div>
-                    </UiGrid>
-
-                    <!-- Kolom kanan: pertanyaan keamanan -->
-                    <UiGrid cols="1" class="gap-4">
-                        <div>
-                            <label class="font-medium text-gray-700">Question 1</label>
-                            <select v-model="form.question1" class="w-full border border-gray-300 rounded-md px-3 py-2">
-                                <option v-for="q in questions" :key="q" :value="q">{{ q }}</option>
-                            </select>
-                        </div>
-                        <div>
-                            <UiInput v-model="form.answer1" label="Answer 1" required />
-                        </div>
-                        <div>
-                            <label class="font-medium text-gray-700">Question 2</label>
-                            <select v-model="form.question2" class="w-full border border-gray-300 rounded-md px-3 py-2">
-                                <option v-for="q in questions" :key="q" :value="q">{{ q }}</option>
-                            </select>
-                        </div>
-                        <div>
-                            <UiInput v-model="form.answer2" label="Answer 2" required />
-                        </div>
-                    </UiGrid>
-                </section>
-
-                <div class="flex justify-end gap-2">
-                    <UiButton @click="handleSave">Save</UiButton>
-                    <UiButton @click="router.back()">Back</UiButton>
-                </div>
-            </div>
-        </UiCard>
+    <div class="text-3xl font-bold">
+      {{ greeting }},
+      <span class="text-[#0B759F]">{{ displayName }}</span>
     </div>
+  </div>
+
+  <UiGrid cols="3" gap="lg" class="my-4">
+    <UiCard>
+      <div class="text-center">
+        <h3 class="title">Close Order</h3>
+        <p class="subtitle">Total Orders: {{ totalOrders }} Orders</p>
+      </div>
+      <PieChart
+        :data="closeOrderData"
+        unit="Orders"
+        :height="260"
+      />
+    </UiCard>
+
+    <UiCard>
+      <div class="text-center">
+        <h3 class="title">Preparation</h3>
+        <p class="subtitle">Processed Order Compared to Allocated Order</p>
+      </div>
+      <BarChart
+        :data="preparationData"
+        :max="100"
+        unit="%"
+        :height="260"
+      />
+    </UiCard>
+
+    <UiCard>
+      <div class="text-center">
+        <h3 class="title">Delivery Material</h3>
+        <p class="subtitle">Material Delivery Status Bus (By KP)</p>
+      </div>
+      <DoughnutChart
+        :data="deliveryData"
+        unit="KP"
+        :height="260"
+        @slice-click="handleDeliveryClick"
+      />
+    </UiCard>
+  </UiGrid>
+
+  <UiGrid cols="1" gap="lg">
+    <UiCard>
+      <div class="text-center">
+        <h3 class="title">Production</h3>
+        <p class="subtitle">Output Process by Factory</p>
+      </div>
+      <SetBarChart
+        title="Production"
+        subtitle="Output Process by Factory"
+        :categories="productionCategories"
+        :series="productionSeries"
+        :height="380"
+        :show-zoom="true"
+        @bar-click="handleProductionClick"
+      />
+    </UiCard>
+  </UiGrid>
 </template>
 
 <script setup>
-import { reactive } from "vue";
+import { useAuthStore } from "@/stores/auth";
+import UiGrid from '@/components/ui/UiGrid.vue';
+import UiCard from "@/components/ui/UiCard.vue"
+import PieChart from "@/components/charts/PieChart.vue";
+import BarChart from "@/components/charts/BarChart.vue";
+import DoughnutChart from "@/components/charts/DoughnutChart.vue";
+import SetBarChart from "@/components/charts/SetBarChart.vue";
+import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { customSwal } from "@/composable/customSwal";
+// Sesuaikan 2 import ini dengan yang dipakai di halaman lain
+import api from "@/services/api";
+import { useLoadingStore } from "@/stores/loading";
 
-import UiButton from "@/components/ui/UiButton.vue";
-import UiInput from "@/components/ui/UiInput.vue";
-import UiTitle from "@/components/ui/UiTitle.vue";
-import UiCard from "@/components/ui/UiCard.vue";
-
-const { warning } = customSwal;
+const authStore = useAuthStore();
+const loading = useLoadingStore();
 const router = useRouter();
 
-const questions = [
-    "Apa julukan masa kecil Anda?",
-    "Apa makanan favorit Anda?",
-];
+const totalOrders = ref(0);
+const preparationData = ref([]);
+const deliveryData = ref([]);
+const closeOrderData = ref([]);
 
-const form = reactive({
-    password: "",
-    repeatPassword: "",
-    question1: questions[0],
-    answer1: "",
-    question2: questions[1],
-    answer2: "",
+// Data Production
+const productionCategories = ref([]);
+const productionSeries = ref([]);
+
+const toPercent = (value, total) => {
+  if (!total) return 0;
+  return Math.min(100, Math.round((value / total) * 100));
+};
+
+const loadData = async () => {
+  try {
+    loading.show();
+    const endpoint = `/api/v1/dashboard/getdata`;
+    const { data } = await api.get(endpoint);
+
+    const closeOrder = data?.data?.close_order ?? {};
+    const preparation = data?.data?.preparation ?? {};
+    const delivery = data?.data?.delivery_material ?? {};
+    const production = data?.data?.production ?? [];
+
+    const completed = Number(closeOrder.completed ?? 0);
+    const allocated = Number(closeOrder.allocated ?? 0);
+    const allOrder = Number(closeOrder.allorder ?? 0);
+
+    totalOrders.value = allOrder;
+
+    closeOrderData.value = [
+      { label: 'Unclosed Order', value: Math.max(0, allocated - completed), color: '#1fbcc3' },
+      { label: 'Closed Order', value: completed, color: '#0b749e' },
+      { label: 'Unallocated', value: Math.max(0, allOrder - allocated), color: '#ffc83a' }
+    ];
+
+    preparationData.value = [
+      {
+        label: 'SR & Material',
+        value: toPercent(preparation.sr, preparation.allocated),
+        color: '#0b749e'
+      },
+      {
+        label: 'Counter Sample',
+        value: toPercent(preparation.cs, preparation.allocated),
+        color: '#ffc83a'
+      },
+      {
+        label: 'PPM',
+        value: toPercent(preparation.ppm, preparation.allocated),
+        color: '#1fbcc3'
+      },
+    ];
+
+    deliveryData.value = [
+      {
+        label: 'Sent Material',
+        value: delivery.sent ?? 0,
+        color: '#1fbcc3'
+      },
+      {
+        label: 'Received Material',
+        value: delivery.received ?? 0,
+        color: '#0b749e'
+      },
+    ];
+
+    productionCategories.value = production.map((item) => item.factory);
+
+    productionSeries.value = [
+      {
+        name: 'Cutting',
+        data: production.map((item) => item.cutting),
+        color: '#0b749e'
+      },
+      {
+        name: 'Sewing In',
+        data: production.map((item) => item.sewing),
+        color: '#1fbcc3'
+      },
+      {
+        name: 'Sewing Out',
+        data: production.map((item) => item.sewingout),
+        color: '#ffc83a'
+      },
+      {
+        name: 'Packing',
+        data: production.map((item) => item.packing),
+        color: '#93e07c'
+      },
+      {
+        name: 'Inspection',
+        data: production.map((item) => item.inspection),
+        color: '#ff5c7c'
+      }
+    ];
+  } catch (err) {
+    if (err?.response?.status === 401) {
+      router.push("/login");
+    } else {
+      console.error('Gagal memuat dashboard:', err);
+    }
+  } finally {
+    loading.hide();
+  }
+};
+
+onMounted(loadData);
+
+const handleDeliveryClick = (item) => {
+  console.log('Selected Delivery:', item);
+};
+
+const handleProductionClick = (item) => {
+  console.log('Selected Production:', item);
+};
+
+const todayDate = computed(() => {
+  return new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric"
+  });
 });
 
-const handleSave = () => {
-    if (!form.password || form.password !== form.repeatPassword) {
-        warning("Password kosong atau tidak sama");
-        return;
-    }
-    // TODO: panggil API simpan di sini
-};
+const displayName = computed(() => {
+  return (authStore.name || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ");
+});
+
+const greeting = computed(() => {
+  const hour = new Date().getHours();
+
+  if (hour >= 5 && hour < 12) return "Good Morning";
+  else if (hour >= 12 && hour < 15) return "Good Afternoon";
+  else if (hour >= 15 && hour < 18) return "Good Evening";
+  else return "Good Night";
+});
 </script>
+
+<style>
+  .title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #4b5058;
+  }
+  .subtitle {
+    margin: 2px 0 12px;
+    padding: 0 12px;
+    font-size: 14px;
+    font-weight: 300;
+    color: #8b9097;
+  }
+</style>
