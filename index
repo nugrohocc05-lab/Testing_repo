@@ -1,105 +1,145 @@
-function index()
-{
-    preconnect(session('db'));
+<template>
+  <div class="bar-card">
+    <VChart
+      :option="option"
+      :style="{ height: `${height}px`, width: '100%' }"
+      autoresize
+      @click="(e) => emit('bar-click', { category: e.name, series: e.seriesName, value: e.value })"
+    />
+  </div>
+</template>
 
-    $access = $this->getAccess();
+<script setup>
+import { computed } from 'vue'
+import VChart from 'vue-echarts'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import { BarChart } from 'echarts/charts'
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent
+} from 'echarts/components'
 
-    if (!str_contains($access, 'intellocut_layerman')) {
-        return redirect(route('home'));
-    }
+use([
+  CanvasRenderer,
+  BarChart,
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent
+])
 
-    $table = session('layerman_table');
+const props = defineProps({
+  title: { type: String, default: '' },
+  subtitle: { type: String, default: '' },
+  categories: { type: Array, required: true },
+  series: { type: Array, required: true },
+  yAxisName: { type: String, default: 'Progress (%)' },
+  unit: { type: String, default: '%' },
+  // null = batas sumbu Y dihitung otomatis dari data
+  max: { type: Number, default: null },
+  height: { type: Number, default: 340 },
+  showZoom: { type: Boolean, default: true }
+})
 
-    if (!$table) {
-        return redirect()->route('intellocutlayerman_select_table');
-    }
+const emit = defineEmits(['bar-click'])
 
-    $tableName = MasterIntellocutTable::where('id', $table)->value('nmtable');
+const palette = ['#1fbcc3', '#0b749e', '#ffc83a', '#93e07c', '#ff5c7c']
 
-    $sd     = (new IntellocutShellDetail())->getTable();
-    $sh     = (new IntellocutShellHeader())->getTable();
-    $hd     = (new IntellocutHeader())->getTable();
-    $detail = (new IntellocutDetail())->getTable();
-    $lay    = (new IntellocutLayerman())->getTable();
-    $style  = (new MasterIntellocutStyle())->getTable();
-    $shell  = (new MasterIntellocutShell())->getTable();
-    $size   = (new MasterIntellocutSize())->getTable();
-    $color  = (new MasterIntellocutColor())->getTable();
+const yMax = computed(() => {
+  if (props.max != null) return props.max
 
-    $rows = DB::table("$sd as sd")
-        ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
-        ->join("$hd as h", 'h.id', '=', 'sh.idheader')
-        ->leftJoin("$style as st", 'st.idstyle', '=', 'h.idstyle')
-        ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
-        ->leftJoin("$size as sz", 'sz.id', '=', 'sd.idsize')
-        ->leftJoin("$lay as l", function ($join) {
-            $join->on('l.idheader', '=', 'sh.idheader')
-                ->on('l.idtable', '=', 'sd.idtable')
-                ->on('l.lay', '=', 'sd.lay')
-                ->on('l.idshell', '=', 'sd.idshell');
-        })
-        ->where('sd.idtable', $table)
-        // sembunyikan lay yang sudah selesai
-        ->where(function ($q) {
-            $q->whereNull('l.status')->orWhere('l.status', '<>', 'completed');
-        })
-        // BARU: sembunyikan baris shell detail yang statusnya sudah Order Completed
-        ->where(function ($q) {
-            $q->whereNull('sd.' . self::SHELL_STATUS_COLUMN)
-                ->orWhere('sd.' . self::SHELL_STATUS_COLUMN, '<>', self::SHELL_STATUS_DONE);
-        })
-        // 1 baris = 1 part + 1 lay
-        ->groupBy(
-            'h.id', 'h.order_number', 'h.created_at', 'st.nmstyle',
-            'sd.idshellheader', 'sd.lay', 'sd.idshell', 'ms.nmshell',
-            'l.status', 'l.actual_plies'
-        )
-        // BARU: urutan order, assign terakhir paling lama di atas, tanpa assign_at di paling bawah
-        ->orderByRaw('order_assigned_at IS NULL')
-        ->orderBy('order_assigned_at')
-        ->orderBy('h.id')
-        // BARU: urutan lay di dalam order, menurut waktu assign lay itu sendiri
-        ->orderByRaw('lay_assigned_at IS NULL')
-        ->orderBy('lay_assigned_at')
-        ->orderBy('sd.lay')
-        ->orderBy('sd.idshell')
-        ->selectRaw("
-            (SELECT MAX(x.assign_at)
-               FROM $sd x
-               JOIN $sh xh ON xh.id = x.idshellheader
-              WHERE xh.idheader = h.id AND x.idtable = ?) as order_assigned_at,
-            h.id                    as idheader,
-            h.order_number,
-            h.created_at,
-            COALESCE(st.nmstyle, h.idstyle) as style_name,
-            COALESCE(ms.nmshell, sd.idshell) as shell_name,
-            sd.idshellheader,
-            sd.lay,
-            sd.idshell,
-            MIN(sd.id)              as id,
-            GROUP_CONCAT(DISTINCT sd.`group` ORDER BY sd.`group` SEPARATOR ',') as grp,
-            MAX(sd.marker)          as marker,
-            MAX(sd.marker_length)   as marker_length,
-            MAX(sd.marker_length_inch)   as marker_length_inch,
-            MAX(sd.width)           as width,
-            MAX(sd.width_inch)      as width_inch,
-            MAX(sd.plies)           as plies,
-            MAX(sd.assign_at)       as lay_assigned_at,
-            COALESCE(l.status, 'not_started') as layerman_status,
-            COALESCE(l.actual_plies, 0)       as layerman_plies,
-            GROUP_CONCAT(CONCAT(sd.ratio, '-', COALESCE(sz.nmsize, sd.idsize)) ORDER BY sd.id SEPARATOR ' | ') as ratio_text,
-            (SELECT GROUP_CONCAT(DISTINCT c.nmcolor SEPARATOR ', ')
-               FROM $detail d
-               JOIN $color c ON c.id = d.idcolor
-              WHERE d.idheader = h.id AND d.idshell = sd.idshell) as color_name
-        ", [$table]) // BARU: nilai untuk tanda ? di subquery order_assigned_at
-        ->get();
+  const values = props.series
+    .flatMap((s) => s.data)
+    .map((d) => Number(d?.value ?? d))
+    .filter(Number.isFinite)
+  const peak = values.reduce((a, b) => Math.max(a, b), 0)
+  if (peak === 0) return 10
 
-    $orders       = $rows->groupBy('idheader');
-    $hasActiveLay = $rows->isNotEmpty();
+  const target = peak * 1.15 // ruang kosong di atas bar tertinggi
+  const step = 10 ** Math.floor(Math.log10(target))
+  const nice = [1, 2, 2.5, 5, 10].find((m) => m * step >= target) * step
 
-    return view('cutting::intellocutlayerman.index', compact('orders', 'access', 'hasActiveLay', 'tableName'));
+  // persentase tidak perlu melewati 100 selama datanya juga tidak
+  return props.unit === '%' && peak <= 100 ? Math.min(nice, 100) : nice
+})
+
+const option = computed(() => ({
+  tooltip: {
+    trigger: 'axis',
+    axisPointer: { type: 'shadow' },
+    valueFormatter: (v) => `${v}${props.unit}`
+  },
+  legend: {
+    bottom: props.showZoom ? 34 : 6,
+    icon: 'roundRect',
+    itemWidth: 20,
+    itemHeight: 10,
+    itemGap: 16,
+    textStyle: { color: '#6b7280', fontSize: 11 }
+  },
+  grid: {
+    left: 16,
+    right: 24,
+    top: 36,
+    bottom: props.showZoom ? 80 : 50,
+    containLabel: true
+  },
+  xAxis: {
+    type: 'category',
+    data: props.categories,
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: '#d4d4d8' } },
+    axisLabel: { color: '#6b7280', fontSize: 11 }
+  },
+  yAxis: {
+    type: 'value',
+    max: yMax.value,
+    name: props.yAxisName,
+    nameGap: 16,
+    nameTextStyle: { color: '#4b5563', fontSize: 10, align: 'left' },
+    axisLabel: { color: '#6b7280', fontSize: 11, formatter: `{value}${props.unit}` },
+    splitLine: { lineStyle: { color: '#eceef1' } }
+  },
+  dataZoom: props.showZoom
+    ? [
+        {
+          type: 'slider',
+          bottom: 8,
+          height: 22,
+          start: 0,
+          end: 100,
+          borderColor: '#e5e7eb',
+          fillerColor: 'rgba(165, 180, 252, 0.25)',
+          backgroundColor: 'rgba(238, 242, 255, 0.6)',
+          dataBackground: {
+            lineStyle: { color: '#c7d2fe' },
+            areaStyle: { color: '#e0e7ff' }
+          },
+          handleStyle: { color: '#fff', borderColor: '#a5b4fc' },
+          textStyle: { color: 'transparent' }
+        }
+      ]
+    : [],
+  series: props.series.map((s, i) => ({
+    type: 'bar',
+    name: s.name,
+    data: s.data,
+    barGap: '0%',
+    barCategoryGap: '20%',
+    itemStyle: { color: s.color ?? palette[i % palette.length] }
+  }))
+}))
+</script>
+
+<style scoped>
+.bar-card {
+  width: 100%;
+  padding: 16px 0 8px;
+  background: #fff;
+  font-family: Inter, system-ui, sans-serif;
+  text-align: center;
 }
-
-private const SHELL_STATUS_COLUMN = 'status';
-private const SHELL_STATUS_DONE   = 'Order Completed';
+</style>
