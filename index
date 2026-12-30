@@ -1,233 +1,105 @@
+function index()
+{
+    preconnect(session('db'));
 
-<template>
-    <div class="px-6 pb-6">
-        <UiTitle :is-back="true" align="center" :title="`Group User Privilege of ${groupName}`">
-            <template #action-left>
-                <UiButton variant="teritary" @click="router.back()">
-                    <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
-                    <span class="text-xl ml-1">Back</span>
-                </UiButton>
-            </template>
-        </UiTitle>
+    $access = $this->getAccess();
 
-        <UiCard title="Menu privilege">
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <span class="text-sm text-slate-500">{{ totalActive }} dari {{ totalItems }} aktif</span>
-                <input v-model="searchKeyword" type="search" placeholder="Cari modul atau menu" aria-label="Cari modul atau menu"
-                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-200 sm:w-72" />
-            </div>
+    if (!str_contains($access, 'intellocut_layerman')) {
+        return redirect(route('home'));
+    }
 
-            <p v-if="!filteredModules.length" class="py-12 text-center text-slate-500">
-                {{ modules.length ? "Tidak ada menu yang cocok." : "Belum ada data privilege." }}
-            </p>
+    $table = session('layerman_table');
 
-            <!-- columns: kartu dengan tinggi berbeda tersusun tanpa celah -->
-            <div class="gap-4 md:columns-2 xl:columns-3">
-                <section v-for="mod in filteredModules" :key="mod.key"
-                    class="mb-4 break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white">
-                    <label class="flex cursor-pointer items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
-                        <input type="checkbox" class="h-5 w-5 accent-blue-600" :checked="isModuleOn(mod)"
-                            @change="toggleModule(mod, $event.target.checked)" />
-                        <span class="flex-1 font-semibold text-slate-800">{{ mod.title }}</span>
-                        <span v-if="mod.children.length" class="text-xs tabular-nums text-slate-500">
-                            {{ activeCount(mod) }}/{{ mod.children.length }}
-                        </span>
-                    </label>
+    if (!$table) {
+        return redirect()->route('intellocutlayerman_select_table');
+    }
 
-                    <ul v-if="mod.visibleChildren.length" class="py-1">
-                        <li v-for="menu in mod.visibleChildren" :key="menu.id">
-                            <label class="flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-blue-50">
-                                <input type="checkbox" class="h-4 w-4 accent-blue-600" :checked="menu[CHECK_FIELD]"
-                                    @change="toggleMenu(mod, menu, $event.target.checked)" />
-                                <span class="text-sm text-slate-700">{{ menu.alias }}</span>
-                            </label>
-                        </li>
-                    </ul>
-                </section>
-            </div>
+    $tableName = MasterIntellocutTable::where('id', $table)->value('nmtable');
 
-            <div v-if="changes.length"
-                class="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-800 px-4 py-3 text-white">
-                <span class="text-sm">{{ changes.length }} perubahan belum disimpan</span>
-                <div class="flex gap-2">
-                    <button type="button" class="rounded-lg px-4 py-2 text-sm hover:bg-slate-700" :disabled="saving"
-                        @click="resetChanges">Batalkan</button>
-                    <button type="button" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50"
-                        :disabled="saving" @click="savePrivileges">Simpan perubahan</button>
-                </div>
-            </div>
-        </UiCard>
-    </div>
-</template>
+    $sd     = (new IntellocutShellDetail())->getTable();
+    $sh     = (new IntellocutShellHeader())->getTable();
+    $hd     = (new IntellocutHeader())->getTable();
+    $detail = (new IntellocutDetail())->getTable();
+    $lay    = (new IntellocutLayerman())->getTable();
+    $style  = (new MasterIntellocutStyle())->getTable();
+    $shell  = (new MasterIntellocutShell())->getTable();
+    $size   = (new MasterIntellocutSize())->getTable();
+    $color  = (new MasterIntellocutColor())->getTable();
 
-<script setup>
-import { ref, onMounted, computed } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { useLoadingStore } from "@/stores/loading";
-import { customSwal } from "@/composable/customSwal";
-const { success, error } = customSwal;
-
-import UiButton from "@/components/ui/UiButton.vue"
-import UiTitle from "@/components/ui/UiTitle.vue"
-
-import api from "@/services/api";
-
-import { decrypt } from "@/utils/crypto";
-import { ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/solid";
-import UiCard from "@/components/ui/UiCard.vue";
-
-const loading = useLoadingStore();
-const router = useRouter();
-const route = useRoute();
-
-const modules = ref([]);
-const original = ref({});
-const searchKeyword = ref("");
-const groupName = ref("");
-const saving = ref(false);
-
-const encryptedId = route.params.kdgroupuser;
-const decodedId = decodeURIComponent(encryptedId);
-const kdgroupuser = decrypt(decodedId);
-
-// Field yang menentukan checkbox tercentang
-const CHECK_FIELD = "is_show";
-
-const allItems = computed(() =>
-    modules.value.flatMap((m) => (m.parent ? [m.parent, ...m.children] : m.children)),
-);
-const totalItems = computed(() => allItems.value.length);
-const totalActive = computed(() => allItems.value.filter((i) => i[CHECK_FIELD]).length);
-const changes = computed(() =>
-    allItems.value.filter((i) => i[CHECK_FIELD] !== original.value[i.id]),
-);
-
-const filteredModules = computed(() => {
-    const q = searchKeyword.value.trim().toLowerCase();
-    return modules.value
-        .map((m) => {
-            const titleMatch = m.title.toLowerCase().includes(q);
-            const visibleChildren = titleMatch
-                ? m.children
-                : m.children.filter((c) => c.alias.toLowerCase().includes(q));
-            return { ...m, titleMatch, visibleChildren };
+    $rows = DB::table("$sd as sd")
+        ->join("$sh as sh", 'sh.id', '=', 'sd.idshellheader')
+        ->join("$hd as h", 'h.id', '=', 'sh.idheader')
+        ->leftJoin("$style as st", 'st.idstyle', '=', 'h.idstyle')
+        ->leftJoin("$shell as ms", 'ms.id', '=', 'sd.idshell')
+        ->leftJoin("$size as sz", 'sz.id', '=', 'sd.idsize')
+        ->leftJoin("$lay as l", function ($join) {
+            $join->on('l.idheader', '=', 'sh.idheader')
+                ->on('l.idtable', '=', 'sd.idtable')
+                ->on('l.lay', '=', 'sd.lay')
+                ->on('l.idshell', '=', 'sd.idshell');
         })
-        .filter((m) => m.titleMatch || m.visibleChildren.length);
-});
+        ->where('sd.idtable', $table)
+        // sembunyikan lay yang sudah selesai
+        ->where(function ($q) {
+            $q->whereNull('l.status')->orWhere('l.status', '<>', 'completed');
+        })
+        // BARU: sembunyikan baris shell detail yang statusnya sudah Order Completed
+        ->where(function ($q) {
+            $q->whereNull('sd.' . self::SHELL_STATUS_COLUMN)
+                ->orWhere('sd.' . self::SHELL_STATUS_COLUMN, '<>', self::SHELL_STATUS_DONE);
+        })
+        // 1 baris = 1 part + 1 lay
+        ->groupBy(
+            'h.id', 'h.order_number', 'h.created_at', 'st.nmstyle',
+            'sd.idshellheader', 'sd.lay', 'sd.idshell', 'ms.nmshell',
+            'l.status', 'l.actual_plies'
+        )
+        // BARU: urutan order, assign terakhir paling lama di atas, tanpa assign_at di paling bawah
+        ->orderByRaw('order_assigned_at IS NULL')
+        ->orderBy('order_assigned_at')
+        ->orderBy('h.id')
+        // BARU: urutan lay di dalam order, menurut waktu assign lay itu sendiri
+        ->orderByRaw('lay_assigned_at IS NULL')
+        ->orderBy('lay_assigned_at')
+        ->orderBy('sd.lay')
+        ->orderBy('sd.idshell')
+        ->selectRaw("
+            (SELECT MAX(x.assign_at)
+               FROM $sd x
+               JOIN $sh xh ON xh.id = x.idshellheader
+              WHERE xh.idheader = h.id AND x.idtable = ?) as order_assigned_at,
+            h.id                    as idheader,
+            h.order_number,
+            h.created_at,
+            COALESCE(st.nmstyle, h.idstyle) as style_name,
+            COALESCE(ms.nmshell, sd.idshell) as shell_name,
+            sd.idshellheader,
+            sd.lay,
+            sd.idshell,
+            MIN(sd.id)              as id,
+            GROUP_CONCAT(DISTINCT sd.`group` ORDER BY sd.`group` SEPARATOR ',') as grp,
+            MAX(sd.marker)          as marker,
+            MAX(sd.marker_length)   as marker_length,
+            MAX(sd.marker_length_inch)   as marker_length_inch,
+            MAX(sd.width)           as width,
+            MAX(sd.width_inch)      as width_inch,
+            MAX(sd.plies)           as plies,
+            MAX(sd.assign_at)       as lay_assigned_at,
+            COALESCE(l.status, 'not_started') as layerman_status,
+            COALESCE(l.actual_plies, 0)       as layerman_plies,
+            GROUP_CONCAT(CONCAT(sd.ratio, '-', COALESCE(sz.nmsize, sd.idsize)) ORDER BY sd.id SEPARATOR ' | ') as ratio_text,
+            (SELECT GROUP_CONCAT(DISTINCT c.nmcolor SEPARATOR ', ')
+               FROM $detail d
+               JOIN $color c ON c.id = d.idcolor
+              WHERE d.idheader = h.id AND d.idshell = sd.idshell) as color_name
+        ", [$table]) // BARU: nilai untuk tanda ? di subquery order_assigned_at
+        ->get();
 
-const activeCount = (mod) => mod.children.filter((c) => c[CHECK_FIELD]).length;
-const isModuleOn = (mod) =>
-    mod.parent ? mod.parent[CHECK_FIELD] : activeCount(mod) > 0;
+    $orders       = $rows->groupBy('idheader');
+    $hasActiveLay = $rows->isNotEmpty();
 
-const toggleModule = (mod, checked) => {
-    if (mod.parent) mod.parent[CHECK_FIELD] = checked;
-    mod.children.forEach((c) => (c[CHECK_FIELD] = checked));
-};
+    return view('cutting::intellocutlayerman.index', compact('orders', 'access', 'hasActiveLay', 'tableName'));
+}
 
-const toggleMenu = (mod, menu, checked) => {
-    menu[CHECK_FIELD] = checked;
-    // menu aktif butuh modul induknya aktif
-    if (checked && mod.parent) mod.parent[CHECK_FIELD] = true;
-};
-
-// module "menu" = daftar induk; module lain = isi tiap induk
-const buildModules = (privileges) => {
-    const groups = Object.fromEntries(
-        privileges.map((p) => [p.module.toLowerCase(), p.menus ?? []]),
-    );
-    const parents = groups.menu ?? [];
-    delete groups.menu;
-
-    const result = parents.map((parent) => {
-        const key = parent.alias.toLowerCase();
-        const children = groups[key] ?? [];
-        delete groups[key];
-        return { key, title: parent.alias, parent, children };
-    });
-
-    // modul tanpa induk tetap ditampilkan
-    Object.entries(groups).forEach(([key, children]) => {
-        const title = key.charAt(0).toUpperCase() + key.slice(1);
-        result.push({ key, title, parent: null, children });
-    });
-
-    return result;
-};
-
-const takeSnapshot = () => {
-    original.value = Object.fromEntries(allItems.value.map((i) => [i.id, i[CHECK_FIELD]]));
-};
-
-const resetChanges = () => {
-    allItems.value.forEach((i) => (i[CHECK_FIELD] = original.value[i.id]));
-};
-
-const loadData = async () => {
-    try {
-        loading.show();
-
-        const endpoint = `/api/v1/menumanagement/privilege/${kdgroupuser}`;
-        const { data } = await api.get(endpoint);
-
-        groupName.value = data?.data?.group?.namagroupuser ?? "";
-        modules.value = buildModules(data?.data?.privileges ?? []);
-        takeSnapshot();
-
-    } catch (err) {
-        console.error(err);
-
-        if (err?.response?.status === 401) {
-            router.push("/login");
-        }
-    } finally {
-        loading.hide();
-    }
-};
-
-const savePrivileges = async () => {
-    try {
-        saving.value = true;
-        loading.show();
-
-        const endpoint = `/api/v1/menumanagement/privilege/update/${kdgroupuser}`;
-
-        // backend menerima semua id yang tercentang
-        const payload = {
-            menu_ids: allItems.value.filter((i) => i[CHECK_FIELD]).map((i) => i.id),
-        };
-
-        const { data } = await api.post(endpoint, payload);
-
-        takeSnapshot();
-        loading.hide();
-
-        await success({
-            title: "Success",
-            text: data?.message || "Privilege updated successfully.",
-        });
-
-    } catch (err) {
-        console.error("Update Privilege Error:", err);
-
-        if (err?.response?.status === 401) {
-            router.push("/login");
-            return;
-        }
-
-        await error({
-            title: "Update Failed",
-            text:
-                err?.response?.data?.message ||
-                err?.message ||
-                "Failed to update privilege.",
-        });
-    } finally {
-        saving.value = false;
-        loading.hide();
-    }
-};
-
-onMounted(() => {
-    loadData();
-});
-</script>
+private const SHELL_STATUS_COLUMN = 'status';
+private const SHELL_STATUS_DONE   = 'Order Completed';
