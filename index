@@ -1,247 +1,217 @@
 <template>
-  <div class="text-center">
-    <p class="text-slate-500">{{ todayDate }}</p>
+    <div class="px-6 pb-6">
+        <UiTitle :is-back="true" align="center" :title="`Group User Privilege of ${groupName}`">
+            <template #action-left>
+                <UiButton variant="teritary" @click="router.back()">
+                    <ArrowLeftStartOnRectangleIcon class="h-5 w-5" />
+                    <span class="text-xl ml-1">Back</span>
+                </UiButton>
+            </template>
+        </UiTitle>
 
-    <div class="text-3xl font-bold">
-      {{ greeting }},
-      <span class="text-[#0B759F]">{{ displayName }}</span>
+        <div class="mx-auto max-w-6xl">
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 class="text-xl font-semibold text-slate-800">
+                    Menu privilege
+                    <span class="ml-2 text-sm font-normal text-slate-500">{{ totalActive }} dari {{ totalItems }} aktif</span>
+                </h2>
+                <input v-model="search" type="search" placeholder="Cari modul atau menu" aria-label="Cari modul atau menu"
+                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-200 sm:w-72" />
+            </div>
+
+            <p v-if="!filteredModules.length" class="py-12 text-center text-slate-500">
+                {{ modules.length ? "Tidak ada menu yang cocok." : "Belum ada data privilege." }}
+            </p>
+
+            <!-- columns: kartu dengan tinggi berbeda tersusun tanpa celah -->
+            <div class="gap-4 md:columns-2 xl:columns-3">
+                <section v-for="mod in filteredModules" :key="mod.key"
+                    class="mb-4 break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <label class="flex cursor-pointer items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                        <input type="checkbox" class="h-5 w-5 accent-blue-600" :checked="isModuleOn(mod)"
+                            @change="toggleModule(mod, $event.target.checked)" />
+                        <span class="flex-1 font-semibold text-slate-800">{{ mod.title }}</span>
+                        <span v-if="mod.children.length" class="text-xs tabular-nums text-slate-500">
+                            {{ activeCount(mod) }}/{{ mod.children.length }}
+                        </span>
+                    </label>
+
+                    <ul v-if="mod.visibleChildren.length" class="py-1">
+                        <li v-for="menu in mod.visibleChildren" :key="menu.id">
+                            <label class="flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-blue-50">
+                                <input type="checkbox" class="h-4 w-4 accent-blue-600" :checked="menu[CHECK_FIELD]"
+                                    @change="toggleMenu(mod, menu, $event.target.checked)" />
+                                <span class="text-sm text-slate-700">{{ menu.alias }}</span>
+                            </label>
+                        </li>
+                    </ul>
+                </section>
+            </div>
+
+            <div v-if="changes.length"
+                class="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-800 px-4 py-3 text-white">
+                <span class="text-sm">{{ changes.length }} perubahan belum disimpan</span>
+                <div class="flex gap-2">
+                    <button type="button" class="rounded-lg px-4 py-2 text-sm hover:bg-slate-700" :disabled="saving"
+                        @click="resetChanges">Batalkan</button>
+                    <button type="button" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50"
+                        :disabled="saving" @click="savePrivileges">Simpan perubahan</button>
+                </div>
+            </div>
+        </div>
     </div>
-  </div>
-
-  <UiGrid cols="3" gap="lg" class="my-4">
-    <UiCard>
-      <div class="text-center">
-        <h3 class="title">Close Order</h3>
-        <p class="subtitle">Total Orders: {{ totalOrders }} Orders</p>
-      </div>
-      <PieChart
-        :data="closeOrderData"
-        unit="Orders"
-        :height="260"
-      />
-    </UiCard>
-
-    <UiCard>
-      <div class="text-center">
-        <h3 class="title">Preparation</h3>
-        <p class="subtitle">Processed Order Compared to Allocated Order</p>
-      </div>
-      <BarChart
-        :data="preparationData"
-        :max="100"
-        unit="%"
-        :height="260"
-      />
-    </UiCard>
-
-    <UiCard>
-      <div class="text-center">
-        <h3 class="title">Delivery Material</h3>
-        <p class="subtitle">Material Delivery Status Bus (By KP)</p>
-      </div>
-      <DoughnutChart
-        :data="deliveryData"
-        unit="KP"
-        :height="260"
-        @slice-click="handleDeliveryClick"
-      />
-    </UiCard>
-  </UiGrid>
-
-  <UiGrid cols="1" gap="lg">
-    <UiCard>
-      <div class="text-center">
-        <h3 class="title">Production</h3>
-        <p class="subtitle">Output Process by Factory</p>
-      </div>
-      <SetBarChart
-        title="Production"
-        subtitle="Output Process by Factory"
-        :categories="productionCategories"
-        :series="productionSeries"
-        :height="380"
-        :show-zoom="true"
-        @bar-click="handleProductionClick"
-      />
-    </UiCard>
-  </UiGrid>
 </template>
 
 <script setup>
-import { useAuthStore } from "@/stores/auth";
-import UiGrid from '@/components/ui/UiGrid.vue';
-import UiCard from "@/components/ui/UiCard.vue"
-import PieChart from "@/components/charts/PieChart.vue";
-import BarChart from "@/components/charts/BarChart.vue";
-import DoughnutChart from "@/components/charts/DoughnutChart.vue";
-import SetBarChart from "@/components/charts/SetBarChart.vue";
-import { computed, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
-// Sesuaikan 2 import ini dengan yang dipakai di halaman lain
-import api from "@/services/api";
+import { ref, computed, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/solid";
 import { useLoadingStore } from "@/stores/loading";
+import { customSwal } from "@/composable/customSwal";
+import UiButton from "@/components/ui/UiButton.vue";
+import UiTitle from "@/components/ui/UiTitle.vue";
+import api from "@/services/api";
+import { decrypt } from "@/utils/crypto";
 
-const authStore = useAuthStore();
+const { success, warning, error } = customSwal;
 const loading = useLoadingStore();
 const router = useRouter();
+const route = useRoute();
 
-const totalOrders = ref(0);
-const preparationData = ref([]);
-const deliveryData = ref([]);
-const closeOrderData = ref([]);
+const id = decrypt(decodeURIComponent(route.params.id));
 
-// Data Production
-const productionCategories = ref([]);
-const productionSeries = ref([]);
+// Field yang menentukan checkbox tercentang
+const CHECK_FIELD = "is_show";
+// TODO: isi dengan endpoint simpan dari backend, contoh bentuk: (id) => `/api/...`
+const SAVE_ENDPOINT = null;
 
-const toPercent = (value, total) => {
-  if (!total) return 0;
-  return Math.min(100, Math.round((value / total) * 100));
+const groupName = ref("");
+const modules = ref([]);
+const original = ref({});
+const search = ref("");
+const saving = ref(false);
+
+const allItems = computed(() =>
+    modules.value.flatMap((m) => (m.parent ? [m.parent, ...m.children] : m.children)),
+);
+const totalItems = computed(() => allItems.value.length);
+const totalActive = computed(() => allItems.value.filter((i) => i[CHECK_FIELD]).length);
+const changes = computed(() =>
+    allItems.value.filter((i) => i[CHECK_FIELD] !== original.value[i.id]),
+);
+
+const filteredModules = computed(() => {
+    const q = search.value.trim().toLowerCase();
+    return modules.value
+        .map((m) => {
+            const titleMatch = m.title.toLowerCase().includes(q);
+            const visibleChildren = titleMatch
+                ? m.children
+                : m.children.filter((c) => c.alias.toLowerCase().includes(q));
+            return { ...m, titleMatch, visibleChildren };
+        })
+        .filter((m) => m.titleMatch || m.visibleChildren.length);
+});
+
+const activeCount = (mod) => mod.children.filter((c) => c[CHECK_FIELD]).length;
+const isModuleOn = (mod) =>
+    mod.parent ? mod.parent[CHECK_FIELD] : activeCount(mod) > 0;
+
+const toggleModule = (mod, checked) => {
+    if (mod.parent) mod.parent[CHECK_FIELD] = checked;
+    mod.children.forEach((c) => (c[CHECK_FIELD] = checked));
+};
+
+const toggleMenu = (mod, menu, checked) => {
+    menu[CHECK_FIELD] = checked;
+    // menu aktif butuh modul induknya aktif
+    if (checked && mod.parent) mod.parent[CHECK_FIELD] = true;
+};
+
+// module "menu" = daftar induk; module lain = isi tiap induk
+const buildModules = (privileges) => {
+    const groups = Object.fromEntries(
+        privileges.map((p) => [p.module.toLowerCase(), p.menus ?? []]),
+    );
+    const parents = groups.menu ?? [];
+    delete groups.menu;
+
+    const result = parents.map((parent) => {
+        const key = parent.alias.toLowerCase();
+        const children = groups[key] ?? [];
+        delete groups[key];
+        return { key, title: parent.alias, parent, children };
+    });
+
+    // modul tanpa induk tetap ditampilkan
+    Object.entries(groups).forEach(([key, children]) => {
+        const title = key.charAt(0).toUpperCase() + key.slice(1);
+        result.push({ key, title, parent: null, children });
+    });
+
+    return result;
+};
+
+const takeSnapshot = () => {
+    original.value = Object.fromEntries(allItems.value.map((i) => [i.id, i[CHECK_FIELD]]));
+};
+
+const resetChanges = () => {
+    allItems.value.forEach((i) => (i[CHECK_FIELD] = original.value[i.id]));
+};
+
+const handleError = async (err, title) => {
+    console.error(err);
+    if (err?.response?.status === 401) {
+        router.push("/login");
+        return;
+    }
+    await error({
+        title,
+        text: err?.response?.data?.message || err?.message || "Silakan coba lagi.",
+    });
 };
 
 const loadData = async () => {
-  try {
-    loading.show();
-    const endpoint = `/api/v1/dashboard/getdata`;
-    const { data } = await api.get(endpoint);
-
-    const closeOrder = data?.data?.close_order ?? {};
-    const preparation = data?.data?.preparation ?? {};
-    const delivery = data?.data?.delivery_material ?? {};
-    const production = data?.data?.production ?? [];
-
-    const completed = Number(closeOrder.completed ?? 0);
-    const allocated = Number(closeOrder.allocated ?? 0);
-    const allOrder = Number(closeOrder.allorder ?? 0);
-
-    totalOrders.value = allOrder;
-
-    closeOrderData.value = [
-      { label: 'Unclosed Order', value: Math.max(0, allocated - completed), color: '#1fbcc3' },
-      { label: 'Closed Order', value: completed, color: '#0b749e' },
-      { label: 'Unallocated', value: Math.max(0, allOrder - allocated), color: '#ffc83a' }
-    ];
-
-    preparationData.value = [
-      {
-        label: 'SR & Material',
-        value: toPercent(preparation.sr, preparation.allocated),
-        color: '#0b749e'
-      },
-      {
-        label: 'Counter Sample',
-        value: toPercent(preparation.cs, preparation.allocated),
-        color: '#ffc83a'
-      },
-      {
-        label: 'PPM',
-        value: toPercent(preparation.ppm, preparation.allocated),
-        color: '#1fbcc3'
-      },
-    ];
-
-    deliveryData.value = [
-      {
-        label: 'Sent Material',
-        value: delivery.sent ?? 0,
-        color: '#1fbcc3'
-      },
-      {
-        label: 'Received Material',
-        value: delivery.received ?? 0,
-        color: '#0b749e'
-      },
-    ];
-
-    productionCategories.value = production.map((item) => item.factory);
-
-    productionSeries.value = [
-      {
-        name: 'Cutting',
-        data: production.map((item) => item.cutting),
-        color: '#0b749e'
-      },
-      {
-        name: 'Sewing In',
-        data: production.map((item) => item.sewing),
-        color: '#1fbcc3'
-      },
-      {
-        name: 'Sewing Out',
-        data: production.map((item) => item.sewingout),
-        color: '#ffc83a'
-      },
-      {
-        name: 'Packing',
-        data: production.map((item) => item.packing),
-        color: '#93e07c'
-      },
-      {
-        name: 'Inspection',
-        data: production.map((item) => item.inspection),
-        color: '#ff5c7c'
-      }
-    ];
-  } catch (err) {
-    if (err?.response?.status === 401) {
-      router.push("/login");
-    } else {
-      console.error('Gagal memuat dashboard:', err);
+    try {
+        loading.show();
+        const { data } = await api.get(`/api/v1/menumanagement/privilege/${id}`);
+        groupName.value = data?.data?.group?.namagroupuser ?? "";
+        modules.value = buildModules(data?.data?.privileges ?? []);
+        takeSnapshot();
+    } catch (err) {
+        await handleError(err, "Gagal memuat data");
+    } finally {
+        loading.hide();
     }
-  } finally {
-    loading.hide();
-  }
+};
+
+const savePrivileges = async () => {
+    if (!SAVE_ENDPOINT) {
+        await warning({
+            title: "Endpoint belum diatur",
+            text: "Isi SAVE_ENDPOINT di komponen ini.",
+        });
+        return;
+    }
+
+    try {
+        saving.value = true;
+        loading.show();
+        // sesuaikan bentuk payload dengan backend
+        const payload = {
+            privileges: changes.value.map((i) => ({ id: i.id, [CHECK_FIELD]: i[CHECK_FIELD] })),
+        };
+        const { data } = await api.post(SAVE_ENDPOINT(id), payload);
+        takeSnapshot();
+        await success({ title: "Success", text: data?.message || "Privilege tersimpan." });
+    } catch (err) {
+        await handleError(err, "Gagal menyimpan");
+    } finally {
+        saving.value = false;
+        loading.hide();
+    }
 };
 
 onMounted(loadData);
-
-const handleDeliveryClick = (item) => {
-  console.log('Selected Delivery:', item);
-};
-
-const handleProductionClick = (item) => {
-  console.log('Selected Production:', item);
-};
-
-const todayDate = computed(() => {
-  return new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric"
-  });
-});
-
-const displayName = computed(() => {
-  return (authStore.name || "")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .join(" ");
-});
-
-const greeting = computed(() => {
-  const hour = new Date().getHours();
-
-  if (hour >= 5 && hour < 12) return "Good Morning";
-  else if (hour >= 12 && hour < 15) return "Good Afternoon";
-  else if (hour >= 15 && hour < 18) return "Good Evening";
-  else return "Good Night";
-});
 </script>
-
-<style>
-  .title {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 600;
-    color: #4b5058;
-  }
-  .subtitle {
-    margin: 2px 0 12px;
-    padding: 0 12px;
-    font-size: 14px;
-    font-weight: 300;
-    color: #8b9097;
-  }
-</style>
