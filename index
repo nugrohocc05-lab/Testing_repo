@@ -1,3 +1,4 @@
+
 <template>
     <div class="px-6 pb-6">
         <UiTitle :is-back="true" align="center" :title="`Group User Privilege of ${groupName}`">
@@ -9,13 +10,10 @@
             </template>
         </UiTitle>
 
-        <div class="mx-auto max-w-6xl">
+        <UiCard title="Menu privilege">
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 class="text-xl font-semibold text-slate-800">
-                    Menu privilege
-                    <span class="ml-2 text-sm font-normal text-slate-500">{{ totalActive }} dari {{ totalItems }} aktif</span>
-                </h2>
-                <input v-model="search" type="search" placeholder="Cari modul atau menu" aria-label="Cari modul atau menu"
+                <span class="text-sm text-slate-500">{{ totalActive }} dari {{ totalItems }} aktif</span>
+                <input v-model="searchKeyword" type="search" placeholder="Cari modul atau menu" aria-label="Cari modul atau menu"
                     class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-200 sm:w-72" />
             </div>
 
@@ -58,38 +56,42 @@
                         :disabled="saving" @click="savePrivileges">Simpan perubahan</button>
                 </div>
             </div>
-        </div>
+        </UiCard>
     </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/solid";
 import { useLoadingStore } from "@/stores/loading";
 import { customSwal } from "@/composable/customSwal";
-import UiButton from "@/components/ui/UiButton.vue";
-import UiTitle from "@/components/ui/UiTitle.vue";
-import api from "@/services/api";
-import { decrypt } from "@/utils/crypto";
+const { success, error } = customSwal;
 
-const { success, warning, error } = customSwal;
+import UiButton from "@/components/ui/UiButton.vue"
+import UiTitle from "@/components/ui/UiTitle.vue"
+
+import api from "@/services/api";
+
+import { decrypt } from "@/utils/crypto";
+import { ArrowLeftStartOnRectangleIcon } from "@heroicons/vue/24/solid";
+import UiCard from "@/components/ui/UiCard.vue";
+
 const loading = useLoadingStore();
 const router = useRouter();
 const route = useRoute();
 
-const id = decrypt(decodeURIComponent(route.params.id));
+const modules = ref([]);
+const original = ref({});
+const searchKeyword = ref("");
+const groupName = ref("");
+const saving = ref(false);
+
+const encryptedId = route.params.kdgroupuser;
+const decodedId = decodeURIComponent(encryptedId);
+const kdgroupuser = decrypt(decodedId);
 
 // Field yang menentukan checkbox tercentang
 const CHECK_FIELD = "is_show";
-// TODO: isi dengan endpoint simpan dari backend, contoh bentuk: (id) => `/api/...`
-const SAVE_ENDPOINT = null;
-
-const groupName = ref("");
-const modules = ref([]);
-const original = ref({});
-const search = ref("");
-const saving = ref(false);
 
 const allItems = computed(() =>
     modules.value.flatMap((m) => (m.parent ? [m.parent, ...m.children] : m.children)),
@@ -101,7 +103,7 @@ const changes = computed(() =>
 );
 
 const filteredModules = computed(() => {
-    const q = search.value.trim().toLowerCase();
+    const q = searchKeyword.value.trim().toLowerCase();
     return modules.value
         .map((m) => {
             const titleMatch = m.title.toLowerCase().includes(q);
@@ -160,58 +162,72 @@ const resetChanges = () => {
     allItems.value.forEach((i) => (i[CHECK_FIELD] = original.value[i.id]));
 };
 
-const handleError = async (err, title) => {
-    console.error(err);
-    if (err?.response?.status === 401) {
-        router.push("/login");
-        return;
-    }
-    await error({
-        title,
-        text: err?.response?.data?.message || err?.message || "Silakan coba lagi.",
-    });
-};
-
 const loadData = async () => {
     try {
         loading.show();
-        const { data } = await api.get(`/api/v1/menumanagement/privilege/${id}`);
+
+        const endpoint = `/api/v1/menumanagement/privilege/${kdgroupuser}`;
+        const { data } = await api.get(endpoint);
+
         groupName.value = data?.data?.group?.namagroupuser ?? "";
         modules.value = buildModules(data?.data?.privileges ?? []);
         takeSnapshot();
+
     } catch (err) {
-        await handleError(err, "Gagal memuat data");
+        console.error(err);
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
     } finally {
         loading.hide();
     }
 };
 
 const savePrivileges = async () => {
-    if (!SAVE_ENDPOINT) {
-        await warning({
-            title: "Endpoint belum diatur",
-            text: "Isi SAVE_ENDPOINT di komponen ini.",
-        });
-        return;
-    }
-
     try {
         saving.value = true;
         loading.show();
-        // sesuaikan bentuk payload dengan backend
+
+        const endpoint = `/api/v1/menumanagement/privilege/update/${kdgroupuser}`;
+
+        // backend menerima semua id yang tercentang
         const payload = {
-            privileges: changes.value.map((i) => ({ id: i.id, [CHECK_FIELD]: i[CHECK_FIELD] })),
+            menu_ids: allItems.value.filter((i) => i[CHECK_FIELD]).map((i) => i.id),
         };
-        const { data } = await api.post(SAVE_ENDPOINT(id), payload);
+
+        const { data } = await api.post(endpoint, payload);
+
         takeSnapshot();
-        await success({ title: "Success", text: data?.message || "Privilege tersimpan." });
+        loading.hide();
+
+        await success({
+            title: "Success",
+            text: data?.message || "Privilege updated successfully.",
+        });
+
     } catch (err) {
-        await handleError(err, "Gagal menyimpan");
+        console.error("Update Privilege Error:", err);
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+            return;
+        }
+
+        await error({
+            title: "Update Failed",
+            text:
+                err?.response?.data?.message ||
+                err?.message ||
+                "Failed to update privilege.",
+        });
     } finally {
         saving.value = false;
         loading.hide();
     }
 };
 
-onMounted(loadData);
+onMounted(() => {
+    loadData();
+});
 </script>
