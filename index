@@ -61,13 +61,15 @@
                     @update:model-value="onChangeNik"
                 />
 
-                <UiInput
-                    v-model="formModal.nama"
-                    label="Name"
-                    placeholder="Name"
-                    readonly
-                    disabled
-                />
+                <div class="name-field">
+                    <UiInput
+                        v-model="formModal.nama"
+                        label="Name"
+                        placeholder="Name"
+                        readonly
+                        disabled
+                    />
+                </div>
 
                 <UiInput
                     v-model="formModal.email"
@@ -110,13 +112,14 @@
                     required
                 />
 
-                <div class="items-center gap-2">
-                    <label class="font-medium text-gray-700">
-                        Full Access
-                    </label>
-
-                    <UiCheckbox v-model="formModal.debug" size="lg" />
-                </div>
+                <label class="flex w-fit cursor-pointer items-center gap-2 font-medium text-gray-700">
+                    <input
+                        v-model="formModal.debug"
+                        type="checkbox"
+                        class="h-5 w-5 accent-blue-600"
+                    />
+                    Full Access
+                </label>
 
                 <div class="flex justify-end gap-2 pt-3">
                     <UiButton variant="secondary" @click="closeModal">
@@ -147,7 +150,6 @@ import UiInput from "@/components/ui/UiInput.vue";
 import UiTitle from "@/components/ui/UiTitle.vue";
 import UiAgGrid from '@/components/ui/UiAgGrid.vue';
 import UiModal from "@/components/ui/UiModal.vue";
-import UiCheckbox from "@/components/ui/UiCheckbox.vue";
 import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
 import UiCard from '@/components/ui/UiCard.vue';
 
@@ -178,6 +180,9 @@ const form = ref({
 
 const showModal = ref(false);
 const modalMode = ref('add');
+
+// Terima "True", "true", true, 1, atau "1"
+const isTrue = (value) => ['true', '1'].includes(String(value).toLowerCase());
 
 const emptyForm = () => ({
     id: '',
@@ -239,7 +244,7 @@ const openEditModal = async (data) => {
             factory: detail.idfactory ?? '',
             groupaccess: detail.idgroupaccess ?? '',
             group: detail.kdgroupuser ?? '',
-            debug: detail.fullakses === 'True',
+            debug: isTrue(detail.fullakses ?? data.fullakses),
         };
 
         showModal.value = true;
@@ -564,3 +569,11 @@ onActivated(() => {
     loadDataFilter();
 });
 </script>
+
+<style scoped>
+.name-field :deep(input) {
+    background-color: #d1d5db !important;
+    color: #374151 !important;
+    cursor: not-allowed;
+}
+</style>
