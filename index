@@ -1,289 +1,566 @@
 <template>
     <div class="px-6">
-        <UiTitle
-            align="center"
-            title="Change Password"
-            :subtitle="`${firstName} - ${nik}`"
-        />
+        <UiTitle align="center" title="Access Management"/>
+        <div class="mb-4 grid w-full grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-12">
+            <div class="xl:col-span-2">
+                <UiMultiSelect
+                    v-model="form.factory"
+                    :options="all_factory"
+                    label="Factory"
+                    placeholder="-- Select Factory --"
+                    class="w-full"
+                    @update:model-value="onChangeFactory"
+                />
+            </div>
 
-        <UiCard size="full">
-            <div class="space-y-8 py-4">
-                <!-- Password + aturan -->
-                <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
-                    <UiGrid cols="1" class="gap-4">
-                        <div>
-                            <div class="flex items-end gap-2">
-                                <div class="pw-field flex-1" :class="passwordState">
-                                    <UiInput
-                                        v-model="form.password"
-                                        type="password"
-                                        label="New Password"
-                                        placeholder="Enter your new password"
-                                        required
-                                    />
-                                </div>
-                                <span class="pw-icon" :class="passwordState" aria-hidden="true">
-                                    {{ icons[passwordState] }}
-                                </span>
-                            </div>
-                        </div>
+            <div class="flex w-full gap-2 xl:col-span-3 items-end">
+                <UiButton variant="warning" class="w-full sm:w-auto" @click="resetFilter">
+                    Reset
+                </UiButton>
+            </div>
 
-                        <div>
-                            <div class="flex items-end gap-2">
-                                <div class="pw-field flex-1" :class="repeatState">
-                                    <UiInput
-                                        v-model="form.repeatPassword"
-                                        type="password"
-                                        label="Repeat Password"
-                                        placeholder="Repeat your new password"
-                                        required
-                                    />
-                                </div>
-                                <span class="pw-icon" :class="repeatState" aria-hidden="true">
-                                    {{ icons[repeatState] }}
-                                </span>
-                            </div>
-                            <p
-                                v-if="repeatState === 'invalid'"
-                                class="mt-1 text-sm text-red-600"
-                                role="alert"
-                            >
-                                Passwords do not match
-                            </p>
-                        </div>
-                    </UiGrid>
-
-                    <div>
-                        <h3 class="mb-3 font-semibold">Password must contain:</h3>
-                        <ul class="space-y-2 text-sm">
-                            <li
-                                v-for="rule in passwordRules"
-                                :key="rule.label"
-                                :class="rule.passed ? 'text-green-600 line-through' : 'text-gray-500'"
-                            >
-                                {{ rule.label }}
-                            </li>
-                        </ul>
-                    </div>
-                </section>
-
-                <!-- Security questions -->
-                <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
-                    <UiGrid cols="1" class="gap-5">
-                        <UiMultiSelect
-                            v-model="form.question1"
-                            label="Question 1"
-                            :options="question1Options"
-                            placeholder="Select Question 1"
-                        />
-                        <UiInput v-model="form.answer1" label="Answer 1" required />
-                    </UiGrid>
-
-                    <UiGrid cols="1" class="gap-5">
-                        <UiMultiSelect
-                            v-model="form.question2"
-                            label="Question 2"
-                            :options="question2Options"
-                            placeholder="Select Question 2"
-                        />
-                        <UiInput v-model="form.answer2" label="Answer 2" required />
-                    </UiGrid>
-                </section>
-
-                <div class="flex justify-end gap-2">
-                    <UiButton variant="secondary" @click="router.back()">Back</UiButton>
-                    <UiButton variant="primary" @click="handleSave">Save</UiButton>
+            <div class="flex w-full items-end justify-end gap-2 xl:col-span-4 xl:col-start-9">
+                <div class="min-w-0 w-50">
+                    <UiInput
+                        v-model="searchKeyword"
+                        placeholder="Search"
+                        class="w-full rounded-lg"
+                    >
+                        <template #prefix>
+                            <MagnifyingGlassIcon class="h-5 w-5 text-gray-400" />
+                        </template>
+                    </UiInput>
                 </div>
             </div>
+        </div>
+        <UiCard>
+            <UiButton class="mb-4" @click="openAddModal">
+                Add Data
+            </UiButton>
+
+            <UiAgGrid
+                :rowData="rawData"
+                :columnDefs="columnDefs"
+                :defaultColDef="defaultColDef"
+                class="my-zebra-grid"
+                :quickFilterText="searchKeyword"
+                @grid-ready="onGridReady"
+                :headerHeight="35"
+                :groupHeaderHeight="35"
+                :emptyBodyHeight="100"
+            />
         </UiCard>
+
+        <UiModal v-model="showModal" size="2xl" :title="modalMode === 'add' ? 'Add Access Data' : 'Edit Access Data'">
+            <div class="space-y-4 -mt-3">
+                <UiInput
+                    v-model="formModal.nik"
+                    label="NIK"
+                    placeholder="Input NIK"
+                    required
+                    @update:model-value="onChangeNik"
+                />
+
+                <UiInput
+                    v-model="formModal.nama"
+                    label="Name"
+                    placeholder="Name"
+                    readonly
+                    disabled
+                />
+
+                <UiInput
+                    v-model="formModal.email"
+                    label="Email"
+                    placeholder="Input Email"
+                    required
+                />
+
+                <!-- Factory -->
+                <UiMultiSelect
+                    v-model="formModal.factory"
+                    :options="factories"
+                    label="Factory"
+                    placeholder="-- Select Factory --"
+                    class="w-full"
+                />
+
+                <!-- Group Access -->
+                <UiMultiSelect
+                    v-model="formModal.groupaccess"
+                    :options="groupaccess"
+                    label="Group Access"
+                    placeholder="-- Select Group Access --"
+                    class="w-full"
+                />
+
+                <!-- Group -->
+                <UiMultiSelect
+                    v-model="formModal.group"
+                    :options="group"
+                    label="Group"
+                    placeholder="-- Select Group --"
+                    class="w-full"
+                />
+
+                <UiInput
+                    v-model="formModal.atasan"
+                    label="Email Atasan"
+                    placeholder="Input Atasan"
+                    required
+                />
+
+                <div class="items-center gap-2">
+                    <label class="font-medium text-gray-700">
+                        Full Access
+                    </label>
+
+                    <UiCheckbox v-model="formModal.debug" size="lg" />
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3">
+                    <UiButton variant="secondary" @click="closeModal">
+                        Cancel
+                    </UiButton>
+
+                    <UiButton variant="primary" @click="saveData">
+                        {{ modalMode === 'add' ? 'Save' : 'Update' }}
+                    </UiButton>
+                </div>
+            </div>
+        </UiModal>
     </div>
 </template>
 
-
 <script setup>
-import { computed, reactive, ref, onMounted } from "vue";
+import { ref, onMounted, computed, nextTick, onActivated, defineComponent, h } from "vue";
 import { useRouter } from "vue-router";
+import { useLoadingStore } from "@/stores/loading";
+import { MagnifyingGlassIcon, PencilSquareIcon } from "@heroicons/vue/24/outline";
+import { Trash } from '@lucide/vue';
+
 import { customSwal } from "@/composable/customSwal";
 import api from "@/services/api";
 
 import UiButton from "@/components/ui/UiButton.vue";
 import UiInput from "@/components/ui/UiInput.vue";
 import UiTitle from "@/components/ui/UiTitle.vue";
-import UiCard from "@/components/ui/UiCard.vue";
-import UiMultiSelect from "@/components/ui/UiMultiSelect.vue";
-import UiGrid from "@/components/ui/UiGrid.vue";
-import { useAuthStore } from "@/stores/auth";
+import UiAgGrid from '@/components/ui/UiAgGrid.vue';
+import UiModal from "@/components/ui/UiModal.vue";
+import UiCheckbox from "@/components/ui/UiCheckbox.vue";
+import UiMultiSelect from '@/components/ui/UiMultiSelect.vue';
+import UiCard from '@/components/ui/UiCard.vue';
 
-const authStore = useAuthStore();
-const { warning, success, error } = customSwal;
+defineOptions({ name: 'AccessManagement' });
+
+const { confirm, success, warning, error } = customSwal;
+const loading = useLoadingStore();
 const router = useRouter();
 
-const firstName = computed(() => {
-    return (authStore.name || "").trim().split(/\s+/)[0];
+const rawData = ref([]);
+const searchKeyword = ref('');
+const gridApi = ref(null);
+const all_factory = ref([]);
+const factories = ref([]);
+const groupaccess = ref([]);
+const group = ref([]);
+
+const defaultColDef = {
+    sortable: true,
+    filter: true,
+    resizable: true,
+};
+
+const form = ref({
+    factory: "",
+    date_filter: "",
 });
 
-const nik = authStore.nik;
+const showModal = ref(false);
+const modalMode = ref('add');
 
-// Options security questions
-const question1Options = ref([]);
-const question2Options = ref([]);
-
-const form = reactive({
-    password: "",
-    repeatPassword: "",
-    question1: "",
-    answer1: "",
-    question2: "",
-    answer2: "",
+const emptyForm = () => ({
+    id: '',
+    nik: '',
+    nama: '',
+    email: '',
+    atasan: '',
+    factory: '',
+    groupaccess: '',
+    group: '',
+    debug: false,
 });
 
-// Aturan password
-const passwordRules = computed(() => [
-    { label: "At least 1 upper case letter (A-Z)", passed: /[A-Z]/.test(form.password) },
-    { label: "At least 1 number (0-9)", passed: /[0-9]/.test(form.password) },
-    { label: "At least 8 characters", passed: form.password.length >= 8 },
-]);
+const formModal = ref(emptyForm());
 
-const isPasswordValid = computed(() => passwordRules.value.every((r) => r.passed));
+const resetFormModal = () => {
+    formModal.value = emptyForm();
+};
 
-// Status field: "" (kosong), "valid", atau "invalid"
-const passwordState = computed(() => {
-    if (!form.password) return "";
-    return isPasswordValid.value ? "valid" : "invalid";
-});
+const openAddModal = () => {
+    modalMode.value = 'add';
+    resetFormModal();
+    showModal.value = true;
+};
 
-const repeatState = computed(() => {
-    if (!form.repeatPassword) return "";
-    return form.repeatPassword === form.password ? "valid" : "invalid";
-});
+const closeModal = () => {
+    showModal.value = false;
+    resetFormModal();
+};
 
-const icons = { "": "", valid: "✓", invalid: "!" };
+const onGridReady = (params) => {
+    gridApi.value = params.api;
+};
 
-// Get security questions from API
-const getSecurityQuestions = async () => {
+const openEditModal = async (data) => {
+    modalMode.value = 'edit';
+
     try {
-        const response = await api.get(
-            "/api/v1/change-password/security-questions"
+        loading.show();
+
+        const params = new URLSearchParams({ id: data.encrypted_id });
+        const { data: response } = await api.get(
+            `/api/v1/accessmanagement/detail?${params.toString()}`
         );
 
-        const data = response.data?.data;
-
-        if (!data) {
-            throw new Error("Security questions tidak ditemukan");
+        if (!response?.status || !response?.data) {
+            warning({ title: 'Not Found', text: 'Data detail tidak ditemukan' });
+            return;
         }
 
-        // Mapping response API ke format UiMultiSelect
-        question1Options.value = Object.entries(data.question1 || {}).map(
-            ([value, label]) => ({ label, value })
-        );
+        const detail = response.data;
 
-        question2Options.value = Object.entries(data.question2 || {}).map(
-            ([value, label]) => ({ label, value })
-        );
+        formModal.value = {
+            id: data.id,
+            nik: detail.nik ?? '',
+            nama: detail.nama ?? '',
+            email: detail.email ?? '',
+            atasan: detail.atasan ?? '',
+            factory: detail.idfactory ?? '',
+            groupaccess: detail.idgroupaccess ?? '',
+            group: detail.kdgroupuser ?? '',
+            debug: detail.fullakses === 'True',
+        };
 
-        // Set default selected questions
-        form.question1 = question1Options.value[0]?.value || "";
-        form.question2 = question2Options.value[0]?.value || "";
+        showModal.value = true;
 
     } catch (err) {
-        console.error("Get security questions error:", err);
+        console.error('Failed Load Detail:', err);
 
-        error(
-            err.response?.data?.message ||
-            "Gagal mengambil security questions."
-        );
+        error({
+            title: 'Load Failed',
+            text: err?.response?.data?.message || 'Gagal mengambil detail data',
+        });
+
+        if (err?.response?.status === 401) {
+            router.push('/login');
+        }
+
+    } finally {
+        loading.hide();
     }
 };
 
-onMounted(() => {
-    getSecurityQuestions();
-});
+const onChangeNik = async (value) => {
+    formModal.value.nama = '';
 
-// Save password
-const handleSave = async () => {
-    if (!isPasswordValid.value) {
-        warning("Password belum memenuhi ketentuan");
-        return;
-    }
-
-    if (form.password !== form.repeatPassword) {
-        warning("Password tidak sama");
-        return;
-    }
-
-    if (!form.answer1 || !form.answer2) {
-        warning("Security answers wajib diisi");
-        return;
-    }
-
-    if (form.question1 === form.question2) {
-        warning("Silakan pilih dua pertanyaan yang berbeda");
+    if (!value || value.length !== 9) {
         return;
     }
 
     try {
-        const payload = {
-            password: form.password,
-            ulang: form.repeatPassword,
-            question1: form.question1,
-            answer1: form.answer1,
-            question2: form.question2,
-            answer2: form.answer2,
-        };
+        loading.show();
 
-        const response = await api.post(
-            "/api/v1/change-password/update",
-            payload
+        const params = new URLSearchParams({ id: value });
+        const { data } = await api.get(
+            `/api/v1/accessmanagement/user?${params.toString()}`
         );
 
-        success(
-            response.data?.message || "Password berhasil diubah!"
-        );
-
-        router.push("/");
+        if (data?.status && data?.data?.nama) {
+            formModal.value.nama = data.data.nama;
+        } else {
+            warning({ title: 'Not Found', text: 'NIK tidak ditemukan' });
+        }
 
     } catch (err) {
-        console.error("Update password error:", err);
+        console.error('Failed Load User:', err);
 
-        error(
-            err.response?.data?.message ||
-            "Gagal mengubah password."
-        );
+        formModal.value.nama = '';
+
+        if (err?.response?.status === 401) {
+            router.push('/login');
+        } else {
+            warning({
+                title: 'Load Failed',
+                text: err?.response?.data?.message || 'Gagal mengambil data user',
+            });
+        }
+
+    } finally {
+        loading.hide();
     }
 };
+
+const deleteData = async (data) => {
+    try {
+        const result = await confirm({
+            title: 'Delete Data',
+            text: `Apakah Anda yakin ingin menghapus data NIK ${data.nik}?`,
+        });
+
+        if (!result.isConfirmed) return;
+
+        loading.show();
+
+        const { data: response } = await api.delete(
+            `/api/v1/accessmanagement/delete/${encodeURIComponent(data.nik)}`
+        );
+
+        if (response?.status) {
+            success({ title: 'Success', text: 'Data berhasil dihapus' });
+            await loadDataFilter();
+        } else {
+            warning({
+                title: 'Delete Failed',
+                text: response?.message ?? 'Gagal menghapus data',
+            });
+        }
+
+    } catch (err) {
+        console.error('Failed Delete Data:', err);
+
+        error({
+            title: 'Delete Failed',
+            text: err?.response?.data?.message || 'Gagal menghapus data',
+        });
+
+    } finally {
+        loading.hide();
+    }
+};
+
+const saveData = async () => {
+    const f = formModal.value;
+
+    if (!f.nik || !f.nama || !f.email || !f.atasan ||
+        !f.factory || !f.groupaccess || !f.group) {
+        warning({ title: 'Incomplete Data', text: 'Semua field wajib diisi' });
+        return;
+    }
+
+    // Nama key mengikuti validasi backend
+    const payload = {
+        nik: f.nik,
+        nama: f.nama,
+        email: f.email,
+        atasan: f.atasan,
+        factory: f.factory,
+        groupaccess: f.groupaccess,
+        groupuser: f.group,
+        fullakses: f.debug ? 'True' : 'False',
+    };
+
+    try {
+        loading.show();
+
+        if (modalMode.value === 'add') {
+            const { data } = await api.post(
+                '/api/v1/accessmanagement/store',
+                payload
+            );
+
+            if (!data?.status) {
+                warning({
+                    title: 'Save Failed',
+                    text: data?.message ?? 'Gagal menambahkan data',
+                });
+                return;
+            }
+
+            success({ title: 'Success', text: 'Data berhasil ditambahkan' });
+        } else {
+            // TODO: endpoint update belum ada
+            warning({ title: 'Info', text: 'Fitur update belum tersedia' });
+            return;
+        }
+
+        closeModal();
+        await loadDataFilter();
+
+    } catch (err) {
+        console.error('Failed Save Data:', err);
+
+        const errors = err?.response?.data?.errors;
+
+        error({
+            title: 'Save Failed',
+            text: errors
+                ? Object.values(errors).flat().join(' ')
+                : err?.response?.data?.message || 'Gagal menyimpan data',
+        });
+
+    } finally {
+        loading.hide();
+    }
+};
+
+const ActionRenderer = defineComponent({
+    props: {
+        params: {
+            type: Object,
+            required: true,
+        },
+    },
+
+    setup(props) {
+        const actionButton = (title, color, icon, action) =>
+            h(
+                "button",
+                {
+                    type: "button",
+                    title,
+                    class: `cursor-pointer transition ${color}`,
+                    onClick: (event) => {
+                        event.stopPropagation();
+                        props.params[action]?.(props.params.data);
+                    },
+                },
+                [h(icon, { class: "h-5 w-5" })]
+            );
+
+        return () =>
+            h("div", { class: "flex h-full items-center justify-center gap-3" }, [
+                actionButton("Edit", "text-sky-500 hover:text-sky-700", PencilSquareIcon, "openEditModal"),
+                actionButton("Delete", "text-red-400 hover:text-red-700", Trash, "deleteData"),
+            ]);
+    },
+});
+
+const textColumn = (headerName, field, minWidth) => ({
+    headerName,
+    field,
+    minWidth,
+    filter: false,
+    flex: 1,
+});
+
+const columnDefs = computed(() => [
+    {
+        headerName: "No",
+        field: "no",
+        minWidth: 70,
+        maxWidth: 90,
+        filter: false,
+        flex: 1,
+        valueGetter: (params) => params.node.rowIndex + 1,
+    },
+    textColumn("NIK", "nik", 110),
+    textColumn("Name", "nama", 150),
+    textColumn("Factory", "factory.namafactory", 110),
+    textColumn("Email", "email", 130),
+    textColumn("Atasan", "atasan", 130),
+    textColumn("Group User", "mastergroup.namagroupuser", 90),
+    {
+        headerName: "Action",
+        minWidth: 80,
+        maxWidth: 110,
+        sortable: false,
+        filter: false,
+        resizable: false,
+        cellRenderer: ActionRenderer,
+        cellRendererParams: {
+            openEditModal,
+            deleteData,
+        },
+    },
+]);
+
+const clearData = () => {
+    rawData.value = [];
+};
+
+const loadDataFilter = async () => {
+    try {
+        loading.show();
+
+        const params = new URLSearchParams();
+
+        if (form.value.factory) {
+            params.append("factory", form.value.factory);
+        }
+
+        const { data } = await api.get(
+            `/api/v1/accessmanagement/getdata?${params.toString()}`
+        );
+
+        rawData.value = data?.data ?? [];
+
+    } catch (err) {
+        console.error("Failed Load Data:", err);
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
+    } finally {
+        loading.hide();
+    }
+};
+
+const onChangeFactory = async () => {
+    await nextTick();
+
+    if (!form.value.factory) {
+        clearData();
+        return;
+    }
+
+    await loadDataFilter();
+};
+
+// Dipakai untuk mengisi semua dropdown
+const loadOptions = async (path, valueKey, labelKey, targets) => {
+    try {
+        loading.show();
+
+        const { data } = await api.get(`/api/v1/accessmanagement/${path}`);
+
+        const options = (data?.data ?? []).map((item) => ({
+            value: item[valueKey],
+            label: item[labelKey],
+        }));
+
+        targets.forEach((target) => (target.value = options));
+
+    } catch (err) {
+        console.error(`Failed Load ${path}:`, err);
+
+        if (err?.response?.status === 401) {
+            router.push("/login");
+        }
+    } finally {
+        loading.hide();
+    }
+};
+
+const resetFilter = async () => {
+    form.value.factory = "";
+    form.value.date_filter = "";
+    searchKeyword.value = "";
+
+    clearData();
+
+    await loadDataFilter();
+};
+
+onMounted(async () => {
+    await Promise.all([
+        loadOptions("select-factory", "idfactory", "namafactory", [all_factory, factories]),
+        loadOptions("select-group-access", "id", "name", [groupaccess]),
+        loadOptions("select-group", "kdgroupuser", "namagroupuser", [group]),
+    ]);
+});
+
+onActivated(() => {
+    loadDataFilter();
+});
 </script>
-
-
-<style scoped>
-.pw-field.valid :deep(input) {
-    border-color: #10b981 !important;
-}
-
-.pw-field.invalid :deep(input) {
-    border-color: #dc2626 !important;
-}
-
-.pw-icon {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    margin-bottom: 0.5rem;
-    border-radius: 9999px;
-    color: #fff;
-    font-weight: 700;
-    visibility: hidden;
-}
-
-.pw-icon.valid {
-    background: #10b981;
-    visibility: visible;
-}
-
-.pw-icon.invalid {
-    background: #dc2626;
-    visibility: visible;
-}
-</style>
