@@ -1,145 +1,289 @@
 <template>
-  <div class="bar-card">
-    <VChart
-      :option="option"
-      :style="{ height: `${height}px`, width: '100%' }"
-      autoresize
-      @click="(e) => emit('bar-click', { category: e.name, series: e.seriesName, value: e.value })"
-    />
-  </div>
+    <div class="px-6">
+        <UiTitle
+            align="center"
+            title="Change Password"
+            :subtitle="`${firstName} - ${nik}`"
+        />
+
+        <UiCard size="full">
+            <div class="space-y-8 py-4">
+                <!-- Password + aturan -->
+                <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+                    <UiGrid cols="1" class="gap-4">
+                        <div>
+                            <div class="flex items-end gap-2">
+                                <div class="pw-field flex-1" :class="passwordState">
+                                    <UiInput
+                                        v-model="form.password"
+                                        type="password"
+                                        label="New Password"
+                                        placeholder="Enter your new password"
+                                        required
+                                    />
+                                </div>
+                                <span class="pw-icon" :class="passwordState" aria-hidden="true">
+                                    {{ icons[passwordState] }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex items-end gap-2">
+                                <div class="pw-field flex-1" :class="repeatState">
+                                    <UiInput
+                                        v-model="form.repeatPassword"
+                                        type="password"
+                                        label="Repeat Password"
+                                        placeholder="Repeat your new password"
+                                        required
+                                    />
+                                </div>
+                                <span class="pw-icon" :class="repeatState" aria-hidden="true">
+                                    {{ icons[repeatState] }}
+                                </span>
+                            </div>
+                            <p
+                                v-if="repeatState === 'invalid'"
+                                class="mt-1 text-sm text-red-600"
+                                role="alert"
+                            >
+                                Passwords do not match
+                            </p>
+                        </div>
+                    </UiGrid>
+
+                    <div>
+                        <h3 class="mb-3 font-semibold">Password must contain:</h3>
+                        <ul class="space-y-2 text-sm">
+                            <li
+                                v-for="rule in passwordRules"
+                                :key="rule.label"
+                                :class="rule.passed ? 'text-green-600 line-through' : 'text-gray-500'"
+                            >
+                                {{ rule.label }}
+                            </li>
+                        </ul>
+                    </div>
+                </section>
+
+                <!-- Security questions -->
+                <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+                    <UiGrid cols="1" class="gap-5">
+                        <UiMultiSelect
+                            v-model="form.question1"
+                            label="Question 1"
+                            :options="question1Options"
+                            placeholder="Select Question 1"
+                        />
+                        <UiInput v-model="form.answer1" label="Answer 1" required />
+                    </UiGrid>
+
+                    <UiGrid cols="1" class="gap-5">
+                        <UiMultiSelect
+                            v-model="form.question2"
+                            label="Question 2"
+                            :options="question2Options"
+                            placeholder="Select Question 2"
+                        />
+                        <UiInput v-model="form.answer2" label="Answer 2" required />
+                    </UiGrid>
+                </section>
+
+                <div class="flex justify-end gap-2">
+                    <UiButton variant="secondary" @click="router.back()">Back</UiButton>
+                    <UiButton variant="primary" @click="handleSave">Save</UiButton>
+                </div>
+            </div>
+        </UiCard>
+    </div>
 </template>
 
+
 <script setup>
-import { computed } from 'vue'
-import VChart from 'vue-echarts'
-import { use } from 'echarts/core'
-import { CanvasRenderer } from 'echarts/renderers'
-import { BarChart } from 'echarts/charts'
-import {
-  DataZoomComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent
-} from 'echarts/components'
+import { computed, reactive, ref, onMounted } from "vue";
+import { useRouter } from "vue-router";
+import { customSwal } from "@/composable/customSwal";
+import api from "@/services/api";
 
-use([
-  CanvasRenderer,
-  BarChart,
-  DataZoomComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent
-])
+import UiButton from "@/components/ui/UiButton.vue";
+import UiInput from "@/components/ui/UiInput.vue";
+import UiTitle from "@/components/ui/UiTitle.vue";
+import UiCard from "@/components/ui/UiCard.vue";
+import UiMultiSelect from "@/components/ui/UiMultiSelect.vue";
+import UiGrid from "@/components/ui/UiGrid.vue";
+import { useAuthStore } from "@/stores/auth";
 
-const props = defineProps({
-  title: { type: String, default: '' },
-  subtitle: { type: String, default: '' },
-  categories: { type: Array, required: true },
-  series: { type: Array, required: true },
-  yAxisName: { type: String, default: 'Progress (%)' },
-  unit: { type: String, default: '%' },
-  // null = batas sumbu Y dihitung otomatis dari data
-  max: { type: Number, default: null },
-  height: { type: Number, default: 340 },
-  showZoom: { type: Boolean, default: true }
-})
+const authStore = useAuthStore();
+const { warning, success, error } = customSwal;
+const router = useRouter();
 
-const emit = defineEmits(['bar-click'])
+const firstName = computed(() => {
+    return (authStore.name || "").trim().split(/\s+/)[0];
+});
 
-const palette = ['#1fbcc3', '#0b749e', '#ffc83a', '#93e07c', '#ff5c7c']
+const nik = authStore.nik;
 
-const yMax = computed(() => {
-  if (props.max != null) return props.max
+// Options security questions
+const question1Options = ref([]);
+const question2Options = ref([]);
 
-  const values = props.series
-    .flatMap((s) => s.data)
-    .map((d) => Number(d?.value ?? d))
-    .filter(Number.isFinite)
-  const peak = values.reduce((a, b) => Math.max(a, b), 0)
-  if (peak === 0) return 10
+const form = reactive({
+    password: "",
+    repeatPassword: "",
+    question1: "",
+    answer1: "",
+    question2: "",
+    answer2: "",
+});
 
-  const target = peak * 1.15 // ruang kosong di atas bar tertinggi
-  const step = 10 ** Math.floor(Math.log10(target))
-  const nice = [1, 2, 2.5, 5, 10].find((m) => m * step >= target) * step
+// Aturan password
+const passwordRules = computed(() => [
+    { label: "At least 1 upper case letter (A-Z)", passed: /[A-Z]/.test(form.password) },
+    { label: "At least 1 number (0-9)", passed: /[0-9]/.test(form.password) },
+    { label: "At least 8 characters", passed: form.password.length >= 8 },
+]);
 
-  // persentase tidak perlu melewati 100 selama datanya juga tidak
-  return props.unit === '%' && peak <= 100 ? Math.min(nice, 100) : nice
-})
+const isPasswordValid = computed(() => passwordRules.value.every((r) => r.passed));
 
-const option = computed(() => ({
-  tooltip: {
-    trigger: 'axis',
-    axisPointer: { type: 'shadow' },
-    valueFormatter: (v) => `${v}${props.unit}`
-  },
-  legend: {
-    bottom: props.showZoom ? 34 : 6,
-    icon: 'roundRect',
-    itemWidth: 20,
-    itemHeight: 10,
-    itemGap: 16,
-    textStyle: { color: '#6b7280', fontSize: 11 }
-  },
-  grid: {
-    left: 16,
-    right: 24,
-    top: 36,
-    bottom: props.showZoom ? 80 : 50,
-    containLabel: true
-  },
-  xAxis: {
-    type: 'category',
-    data: props.categories,
-    axisTick: { show: false },
-    axisLine: { lineStyle: { color: '#d4d4d8' } },
-    axisLabel: { color: '#6b7280', fontSize: 11 }
-  },
-  yAxis: {
-    type: 'value',
-    max: yMax.value,
-    name: props.yAxisName,
-    nameGap: 16,
-    nameTextStyle: { color: '#4b5563', fontSize: 10, align: 'left' },
-    axisLabel: { color: '#6b7280', fontSize: 11, formatter: `{value}${props.unit}` },
-    splitLine: { lineStyle: { color: '#eceef1' } }
-  },
-  dataZoom: props.showZoom
-    ? [
-        {
-          type: 'slider',
-          bottom: 8,
-          height: 22,
-          start: 0,
-          end: 100,
-          borderColor: '#e5e7eb',
-          fillerColor: 'rgba(165, 180, 252, 0.25)',
-          backgroundColor: 'rgba(238, 242, 255, 0.6)',
-          dataBackground: {
-            lineStyle: { color: '#c7d2fe' },
-            areaStyle: { color: '#e0e7ff' }
-          },
-          handleStyle: { color: '#fff', borderColor: '#a5b4fc' },
-          textStyle: { color: 'transparent' }
+// Status field: "" (kosong), "valid", atau "invalid"
+const passwordState = computed(() => {
+    if (!form.password) return "";
+    return isPasswordValid.value ? "valid" : "invalid";
+});
+
+const repeatState = computed(() => {
+    if (!form.repeatPassword) return "";
+    return form.repeatPassword === form.password ? "valid" : "invalid";
+});
+
+const icons = { "": "", valid: "✓", invalid: "!" };
+
+// Get security questions from API
+const getSecurityQuestions = async () => {
+    try {
+        const response = await api.get(
+            "/api/v1/change-password/security-questions"
+        );
+
+        const data = response.data?.data;
+
+        if (!data) {
+            throw new Error("Security questions tidak ditemukan");
         }
-      ]
-    : [],
-  series: props.series.map((s, i) => ({
-    type: 'bar',
-    name: s.name,
-    data: s.data,
-    barGap: '0%',
-    barCategoryGap: '20%',
-    itemStyle: { color: s.color ?? palette[i % palette.length] }
-  }))
-}))
+
+        // Mapping response API ke format UiMultiSelect
+        question1Options.value = Object.entries(data.question1 || {}).map(
+            ([value, label]) => ({ label, value })
+        );
+
+        question2Options.value = Object.entries(data.question2 || {}).map(
+            ([value, label]) => ({ label, value })
+        );
+
+        // Set default selected questions
+        form.question1 = question1Options.value[0]?.value || "";
+        form.question2 = question2Options.value[0]?.value || "";
+
+    } catch (err) {
+        console.error("Get security questions error:", err);
+
+        error(
+            err.response?.data?.message ||
+            "Gagal mengambil security questions."
+        );
+    }
+};
+
+onMounted(() => {
+    getSecurityQuestions();
+});
+
+// Save password
+const handleSave = async () => {
+    if (!isPasswordValid.value) {
+        warning("Password belum memenuhi ketentuan");
+        return;
+    }
+
+    if (form.password !== form.repeatPassword) {
+        warning("Password tidak sama");
+        return;
+    }
+
+    if (!form.answer1 || !form.answer2) {
+        warning("Security answers wajib diisi");
+        return;
+    }
+
+    if (form.question1 === form.question2) {
+        warning("Silakan pilih dua pertanyaan yang berbeda");
+        return;
+    }
+
+    try {
+        const payload = {
+            password: form.password,
+            ulang: form.repeatPassword,
+            question1: form.question1,
+            answer1: form.answer1,
+            question2: form.question2,
+            answer2: form.answer2,
+        };
+
+        const response = await api.post(
+            "/api/v1/change-password/update",
+            payload
+        );
+
+        success(
+            response.data?.message || "Password berhasil diubah!"
+        );
+
+        router.push("/");
+
+    } catch (err) {
+        console.error("Update password error:", err);
+
+        error(
+            err.response?.data?.message ||
+            "Gagal mengubah password."
+        );
+    }
+};
 </script>
 
+
 <style scoped>
-.bar-card {
-  width: 100%;
-  padding: 16px 0 8px;
-  background: #fff;
-  font-family: Inter, system-ui, sans-serif;
-  text-align: center;
+.pw-field.valid :deep(input) {
+    border-color: #10b981 !important;
+}
+
+.pw-field.invalid :deep(input) {
+    border-color: #dc2626 !important;
+}
+
+.pw-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-bottom: 0.5rem;
+    border-radius: 9999px;
+    color: #fff;
+    font-weight: 700;
+    visibility: hidden;
+}
+
+.pw-icon.valid {
+    background: #10b981;
+    visibility: visible;
+}
+
+.pw-icon.invalid {
+    background: #dc2626;
+    visibility: visible;
 }
 </style>
